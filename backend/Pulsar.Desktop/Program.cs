@@ -16,7 +16,9 @@ internal static class Program
         using var provider = services.BuildServiceProvider();
         if (args is ["--probe", var output])
         {
-            File.WriteAllText(output, Task.Run(ProviderProbe.ReadAsync).GetAwaiter().GetResult());
+            using var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write);
+            using var writer = new StreamWriter(stream);
+            writer.Write(Task.Run(ProviderProbe.ReadAsync).GetAwaiter().GetResult());
             return 0;
         }
 

@@ -24,7 +24,18 @@ internal static class ProviderProbe
             using var enumerator = new MMDeviceEnumerator();
             using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             lines.Add($"Render endpoint: {device.FriendlyName}");
-            lines.Add($"Mix format: {device.AudioClient.MixFormat}");
+            using var audioClient = device.CreateAudioClient();
+            lines.Add($"Mix format: {audioClient.MixFormat}");
+            using var capture = new NAudio.Wave.WasapiRecorderBuilder()
+                .WithDevice(device)
+                .WithLoopbackCapture()
+                .Build();
+            int callbacks = 0;
+            capture.DataAvailable += (_, _, _, _) => Interlocked.Increment(ref callbacks);
+            capture.StartRecording();
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            capture.StopRecording();
+            lines.Add($"Loopback callbacks in one second: {Volatile.Read(ref callbacks)}");
         }
         catch (Exception error) { lines.Add($"Audio unavailable: {error.Message}"); }
 

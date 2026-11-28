@@ -1,6 +1,6 @@
 # Working on Pulsar
 
-Pulsar pairs a Windows monitor and media controller with a local Android dashboard. The current milestone is **V1 planning, awaiting owner approval**. Changes in this milestone are limited to the nine requested Markdown files. Begin scaffolding only when the owner approves implementation.
+Pulsar pairs a Windows monitor and media controller with a local Android dashboard. The owner approved Phase 1 scaffolding and deferred Android Studio and SDK upgrades until Android implementation. Keep the browser entry point fixture-only. Phase 2 requires separate approval.
 
 ## Repository conventions
 

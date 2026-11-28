@@ -5,7 +5,24 @@
 
 ## V1 planning status
 
-Pulsar is at the architecture review stage. This repository contains the V1 plan. Implementation starts after owner approval.
+Phase 1 provides a working browser fixture dashboard and Windows provider diagnostics. The local preview always displays its fixture label. The desktop diagnostics open without a LAN listener.
+
+From the repository root in PowerShell:
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run dev
+```
+
+Open the preview at `http://127.0.0.1:5173/`. In another terminal, run the desktop and verification commands:
+
+```powershell
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+dotnet run --project backend/Pulsar.Desktop -c Release
+.\scripts\verify.ps1
+```
+
+See the [Phase 1 results](docs/PHASE1.md) for dependency versions, provider evidence and outstanding Android checks.
 
 A WPF desktop application will sample the PC, follow the current Windows media session and process audio from the playback endpoint. Its embedded ASP.NET Core server will send hardware snapshots at about 1 Hz and 24 processed audio levels at about 25 Hz over SignalR. The Android app will package a React dashboard with Capacitor, with two swipeable screens, Performance and Now Playing.
 
@@ -26,4 +43,4 @@ Pairing begins with a QR on the PC and confirmation on the desktop. A native And
 
 ## Environment summary
 
-Node 22.13.0, npm 11.6.2 and .NET SDK 10.0.404 are present. The selected Capacitor 8 Android build needs Studio Otter 2025.2.1 or newer and Android platform 36. This workstation has Studio Meerkat and platforms 34 and 35. Dependencies, sensor coverage, media controls and pinned transport will receive their first build or live verification after approval. [Capacitor Android requirements](https://capacitorjs.com/docs/updating/8-0)
+Node 22.13.0, npm 11.6.2 and .NET SDK 10.0.404 are present. The selected Capacitor 8 Android build needs Studio Otter 2025.2.1 or newer and Android platform 36. This workstation has Studio Meerkat and platforms 34 and 35. Android upgrades are deferred. [Capacitor Android requirements](https://capacitorjs.com/docs/updating/8-0)

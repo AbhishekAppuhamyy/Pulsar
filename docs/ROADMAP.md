@@ -1,6 +1,6 @@
 # V1 delivery plan
 
-**Current milestone — planning, awaiting owner approval.** Documentation is the complete output of phase 0. The following phases describe future work.
+**Phase 1 review.** The Windows scaffold, provider probe, browser preview and locked builds are available. The Android APK and physical handset transport gates remain open until the deferred Android implementation. See the [Phase 1 results](PHASE1.md).
 
 | Phase | Work | Exit criteria |
 | --- | --- | --- |
