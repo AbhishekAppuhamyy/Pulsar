@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="backend/Pulsar.Core/Pulsar.Core.csproj" />
+  <Project Path="backend/Pulsar.Server/Pulsar.Server.csproj" />
+  <Project Path="backend/Pulsar.Desktop/Pulsar.Desktop.csproj" />
+  <Project Path="backend/Pulsar.Tests/Pulsar.Tests.csproj" />
+</Solution>
