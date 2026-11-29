@@ -1,57 +1,246 @@
-import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Activity, AudioLines, Cpu, Monitor, MemoryStick, CircuitBoard, ArrowDown, ArrowUp, Play, Pause, SkipBack, SkipForward } from 'lucide-react'
+import {
+  Activity,
+  AudioLines,
+  Expand,
+  FlaskConical,
+  Minimize,
+  Monitor,
+  Settings2,
+  X,
+} from 'lucide-react'
+import { Swiper, SwiperSlide } from 'swiper/react'
+import type { Swiper as Slider } from 'swiper'
+import 'swiper/css'
 import '@fontsource/space-grotesk/latin-500.css'
+import '@fontsource/space-grotesk/latin-700.css'
 import '@fontsource/jetbrains-mono/latin-400.css'
 import './style.css'
-import { fixtureBands, fixtureLoad, tracks } from './transport/fixtures'
+import { sample, type Sample, type Scenario } from './transport/fixtures'
+import { Performance } from './Performance'
+import { Player } from './Player'
 
-function Gauge({ title, model, value, temp, gpu = false }: { title: string, model: string, value: number, temp: number, gpu?: boolean }) {
-  const Icon = gpu ? CircuitBoard : Cpu
-  return <article className={'card gauge ' + (gpu ? 'secondary' : '')}><div className="label"><Icon size={18}/>{title}</div>
-    <svg viewBox="0 0 200 125" role="img" aria-label={value + '% utilization'}>
-      <path className="track" d="M22 99 A78 78 0 0 1 178 99" pathLength="100"/>
-      <path className="fill" d="M22 99 A78 78 0 0 1 178 99" pathLength="100" strokeDasharray={value + ' 100'}/>
-      <text x="100" y="88">{value}%</text><text className="sub" x="100" y="110">UTILIZATION</text></svg>
-    <footer><span>{model}</span><strong>{temp} °C</strong></footer></article>
+const labels = ['Performance', 'Now Playing']
+const start = performance.now()
+function tick() {
+  return Math.floor((performance.now() - start) / 1000)
 }
-
+function initialHistory() {
+  return Array.from({ length: 60 }, (_, i) => sample(tick() + i - 59))
+}
 function App() {
-  const [media, setMedia] = useState(false)
-  const [tick, setTick] = useState(0)
-  const [track, setTrack] = useState(0)
-  const [playing, setPlaying] = useState(true)
-  const [position, setPosition] = useState(0)
-  const touch = useRef<[number, number] | null>(null)
+  const slider = useRef<Slider | null>(null)
+  const settings = useRef<HTMLDialogElement>(null)
+  const [page, setPage] = useState(0)
+  const [scenario, setScenario] = useState<Scenario>('normal')
+  const [hidden, setHidden] = useState(document.hidden)
+  const [systemReduce, setSystemReduce] = useState(
+    matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
+  const [localReduce, setLocalReduce] = useState(
+    () => localStorage.getItem('pulsar.reduceMotion') === '1',
+  )
+  const [full, setFull] = useState(!!document.fullscreenElement)
+  const [fullError, setFullError] = useState('')
+  const reduced = systemReduce || localReduce
+  const [history, setHistory] = useState<(Sample | null)[]>(initialHistory)
+  const lastTick = useRef(tick())
+  const lastGood = useRef({ sample: history[59]!, tick: lastTick.current })
+  const [age, setAge] = useState(0)
+  const lost = scenario === 'disconnected'
   useEffect(() => {
-    const timer = window.setInterval(() => setTick(n => n + 1), 1000)
-    return () => clearInterval(timer)
+    const query = matchMedia('(prefers-reduced-motion: reduce)')
+    const motion = () => setSystemReduce(query.matches)
+    const visible = () => setHidden(document.hidden)
+    const fullscreen = () => setFull(!!document.fullscreenElement)
+    query.addEventListener('change', motion)
+    document.addEventListener('visibilitychange', visible)
+    document.addEventListener('fullscreenchange', fullscreen)
+    return () => {
+      query.removeEventListener('change', motion)
+      document.removeEventListener('visibilitychange', visible)
+      document.removeEventListener('fullscreenchange', fullscreen)
+    }
   }, [])
   useEffect(() => {
-    if (!playing) return
-    const timer = window.setInterval(() => setPosition(n => (n + 1) % 240), 1000)
-    return () => clearInterval(timer)
-  }, [playing])
-  function skip(delta: number) {
-    setTrack(n => (n + delta + tracks.length) % tracks.length)
-    setPosition(0)
+    if (hidden || (page !== 0 && !lost)) return
+    function update() {
+      const t = tick()
+      const elapsed = Math.min(60, Math.max(0, t - lastTick.current))
+      const point = lost ? null : sample(t, scenario === 'missing')
+      if (point) lastGood.current = { sample: point, tick: t }
+      setAge(t - lastGood.current.tick)
+      setHistory((current) => {
+        if (elapsed === 0) return [...current.slice(0, -1), point]
+        const next = current.slice(elapsed)
+        for (let i = elapsed - 1; i > 0; i--) next.push(null)
+        return [...next, point]
+      })
+      lastTick.current = t
+    }
+    update()
+    const id = setInterval(update, 1000)
+    return () => clearInterval(id)
+  }, [page, scenario, hidden, lost])
+  async function fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await document.documentElement.requestFullscreen()
+      setFullError('')
+    } catch {
+      setFullError('Fullscreen unavailable in this browser.')
+    }
   }
-  return <main onTouchStart={e => {touch.current = [e.touches[0].clientX, e.touches[0].clientY]}}
-    onTouchEnd={e => {if (!touch.current) return
-      const dx = e.changedTouches[0].clientX - touch.current[0]
-      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - touch.current[1])) setMedia(dx < 0)
-      touch.current = null}}>
-    <header><div className="brand"><Activity/> PULSAR</div><span className="badge">Fixture preview</span></header>
-    <div className="mast"><div><small>FEEL YOUR SYSTEM.</small><h1>{media ? 'Now Playing' : 'Performance'}</h1></div><div className="device"><Monitor size={16}/> Demo workstation</div></div>
-    <nav aria-label="Dashboard"><button aria-pressed={!media} onClick={() => setMedia(false)}><Activity/>Performance</button><button aria-pressed={media} onClick={() => setMedia(true)}><AudioLines/>Now Playing</button></nav>
-    {media ? <section className="card stereo"><div className="label"><AudioLines size={18}/>PC audio output · simulated</div>
-      <div className="leds" role="img" aria-label="24 simulated frequency bands">{fixtureBands(playing ? tick : 0).map((v,i) => <i key={i} style={{height: (playing ? v : 2) + '%'}}/>)}</div>
-      <h2>{tracks[track].title}</h2><p>{tracks[track].artist} · Demo player</p><progress aria-label="Playback position" max="240" value={position}/><p>{Math.floor(position / 60)}:{String(position % 60).padStart(2,'0')} / 4:00</p>
-      <div className="controls"><button aria-label="Previous track" onClick={() => skip(-1)}><SkipBack/></button><button aria-label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying(!playing)}>{playing ? <Pause/> : <Play/>}</button><button aria-label="Next track" onClick={() => skip(1)}><SkipForward/></button></div></section>
-    : <section className="grid"><Gauge title="Processor" model="Core i7 · 13650HX" value={fixtureLoad(tick, 0)} temp={54}/><Gauge gpu title="Graphics" model="GeForce RTX 4060" value={fixtureLoad(tick, 3)} temp={48}/>
-      <article className="card"><div className="label"><MemoryStick size={18}/>Physical memory</div><h2>7.0 <em>/ 16 GiB</em></h2><div className="segments">{Array.from({length:32},(_,i)=><i key={i} className={i<14?'lit':''}/>)}</div><footer>44% in use</footer></article>
-      <article className="card"><div className="label"><Activity size={18}/>Network activity</div><div className="rates"><span><ArrowDown/> {(fixtureLoad(tick, 2)/10).toFixed(1)} MiB/s</span><span><ArrowUp/> 0.8 MiB/s</span></div>
-      <svg className="graph" viewBox="0 0 236 64" preserveAspectRatio="none" role="img" aria-label="60 seconds of simulated download activity"><polyline points={Array.from({length:60},(_,i)=>i*4+','+(70-fixtureLoad(tick+i-59,2))).join(' ')}/></svg></article></section>}
-  </main>
+  return (
+    <main data-reduced={reduced}>
+      <header>
+        <div className="brand">
+          <svg viewBox="0 0 46 28" aria-hidden="true">
+            <path d="M1 16h9l5-9 5 17 7-22 4 17 4-7 3 4h7" />
+          </svg>
+          PULSAR
+        </div>
+        <nav aria-label="Dashboard">
+          {labels.map((label, i) => (
+            <button
+              key={label}
+              aria-pressed={page === i}
+              onClick={() => slider.current?.slideTo(i, reduced ? 0 : 280)}
+            >
+              {i ? <AudioLines /> : <Activity />}
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div className="tools">
+          <span className="badge">
+            <FlaskConical />
+            Fixture data
+          </span>
+          <button
+            aria-label="Fixture settings"
+            onClick={() => settings.current?.showModal()}
+          >
+            <Settings2 />
+          </button>
+          <button
+            aria-label={full ? 'Exit fullscreen' : 'Enter fullscreen'}
+            disabled={!document.fullscreenEnabled}
+            onClick={fullscreen}
+          >
+            {full ? <Minimize /> : <Expand />}
+          </button>
+        </div>
+      </header>
+      {fullError && <p role="status">{fullError}</p>}
+      <div className="mast">
+        <div>
+          <div className="section-id">
+            <i />
+            {page ? 'AUDIO OUTPUT' : 'SYSTEM TELEMETRY'}
+          </div>
+          <h1>{labels[page]}</h1>
+        </div>
+        <div className="host">
+          <Monitor />
+          <div>
+            <b>PULSAR-DEMO</b>
+            <span>
+              <i />
+              <strong role="status">
+                {lost ? (age >= 3 ? 'Stale' : 'Reconnecting') : 'Connected'}
+              </strong>
+              {lost && age >= 3 && ' · ' + age + ' s'}
+            </span>
+          </div>
+        </div>
+      </div>
+      <Swiper
+        slidesPerView={1}
+        spaceBetween={20}
+        speed={reduced ? 0 : 280}
+        onSwiper={(s) => {
+          slider.current = s
+        }}
+        onSlideChange={(s) => setPage(s.activeIndex)}
+        simulateTouch
+        followFinger={!reduced}
+        autoHeight
+      >
+        <SwiperSlide inert={page !== 0}>
+          <Performance
+            history={history}
+            latest={lastGood.current.sample}
+            reduced={reduced || hidden || page !== 0}
+          />
+        </SwiperSlide>
+        <SwiperSlide inert={page !== 1}>
+          <Player
+            scenario={scenario}
+            active={!hidden && page === 1}
+            reduced={reduced}
+          />
+        </SwiperSlide>
+      </Swiper>
+      <footer className="deck-footer">
+        <span>
+          <i />
+          Fixture preview
+        </span>
+        <div className="pager">
+          {labels.map((label, i) => (
+            <button
+              key={label}
+              aria-label={'Show ' + label}
+              aria-current={page === i ? 'page' : undefined}
+              onClick={() => slider.current?.slideTo(i, reduced ? 0 : 280)}
+            >
+              <i />
+            </button>
+          ))}
+        </div>
+        <span>0{page + 1} / 02</span>
+      </footer>
+      <dialog ref={settings}>
+        <div className="scope-title">
+          <h2>Fixture settings</h2>
+          <button
+            aria-label="Close settings"
+            onClick={() => settings.current?.close()}
+          >
+            <X />
+          </button>
+        </div>
+        <label>
+          Simulated state
+          <select
+            value={scenario}
+            onChange={(e) => setScenario(e.target.value as Scenario)}
+          >
+            <option value="normal">Connected</option>
+            <option value="missing">GPU sensors unavailable</option>
+            <option value="disconnected">Connection interrupted</option>
+            <option value="noAudio">Audio output unavailable</option>
+            <option value="noSession">No media session</option>
+          </select>
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={localReduce}
+            onChange={(e) => {
+              setLocalReduce(e.target.checked)
+              localStorage.setItem(
+                'pulsar.reduceMotion',
+                e.target.checked ? '1' : '0',
+              )
+            }}
+          />
+          Reduce motion
+        </label>
+      </dialog>
+    </main>
+  )
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+createRoot(document.getElementById('root')!).render(<App />)

@@ -1,0 +1,52 @@
+﻿# Phase 2 · Animated Dashboard UI
+
+The owner accepted the Windows and browser portions of Phase 1 and approved this fixture UI milestone on 2026-11-29. The secure-connection implementation listed as Phase 2 in the original roadmap still requires approval. The dashboard runs entirely in the browser with deterministic inputs. The connection state and computer name describe the fixture workstation.
+
+## Preview
+
+Open [the local production preview](http://127.0.0.1:4173/). To restart it after closing the server, run these commands from the repository root.
+
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run build
+npm.cmd exec -- vite preview --host 127.0.0.1 --port 4173 --strictPort
+```
+
+Use the header buttons, drag or swipe the instruments, or select a page indicator. **Fixture settings** reproduces missing GPU sensors, a connection interruption, unavailable audio output and an absent media session. The local reduced-motion preference persists across reloads. The system preference also takes effect.
+
+## Instruments and rendering
+
+- **Performance.** Circular SVG dials combine major and minor ticks with a 250 ms Motion tween. The numeral and arc use the same interpolated value. The memory strip shows physical GiB and percentage. Two fixed-scale scopes display CPU/GPU utilization and incoming/outgoing byte rates. A bounded 60-sample history advances once per second while viewed. Missed samples break the traces. After three missed seconds, the workstation status shows the age of the last good sample.
+- **Now Playing.** The fixture player projects elapsed time from a monotonic clock. Pause freezes the timeline and sends silence to the analyzer. The analyzer subscribes through a callback that accepts the V1 spectrum payload shape. Its module has no fixture import. A future provider can supply low-to-high integer band levels through the same callback. An absent media session disables transport while the independent PC output can still drive the analyzer.
+- **Canvas.** A single latest-frame slot feeds 24 columns of 16 segments. Each meter has elapsed-time attack and release constants of 40 and 180 ms. Peak hold lasts 400 ms and then drops one segment per 80 ms. The backing buffer follows the display pixel ratio. Canvas updates run outside React. The render loop sleeps once levels settle, and the screen unsubscribes on navigation or document hiding. Reduced motion displays discrete readings at up to five updates per second.
+- **Layout.** Landscape pairs the gauges and memory with the scopes, or the analyzer with the transport. Portrait reorders the same instruments vertically. Local Space Grotesk and JetBrains Mono fonts, the approved palette, close edge glow and shared instrument scales carry across both screens. The production assets include the two font licenses.
+
+## Dependency decisions
+
+Swiper 12.2.0 handles touch and mouse gestures. Motion 12.23.24 handles interruptible gauge transitions. Both are exactly pinned in the npm manifest and lockfile. Installation passed strict engine and peer checks with Node 22.13.0, React/React DOM 19.3.1 and Vite 8.4.0. Motion declares React 19 peer support. The four fixed-scale traces use SVG paths and the instrument layout uses CSS grid and media queries. This kept Recharts and Tailwind out of the dependency tree for this milestone.
+
+## Verification
+
+The production bundle ran on the Phase 1 Windows reference PC (Core i7-13650HX, Windows build 26300.10075) using Edge 158.0.4370.45. Mobile evidence comes from browser viewport and touch emulation.
+
+| Check | Result |
+| --- | --- |
+| ESLint, TypeScript 5.9.3 and Vite production build | Passed. Main JS approximately 121.3 kB gzip and CSS 4.6 kB gzip. |
+| Vitest 4.1.12 | Five tests passed. Cases cover deterministic readings, 24 bounded bands, attack across frame rates, peak hold, stepped release, silence and discrete reduced-motion levels. |
+| .NET 10 Release build and existing backend tests | All four projects built with warnings treated as errors. Six xUnit cases passed, including the existing loopback TLS transport test. |
+| Layout | Both screens fit 360 × 640, 390 × 844, 640 × 360, 844 × 390 and 1280 × 800 CSS pixels. Document width and height matched each viewport at default text size. |
+| Navigation and media | Touch swipes in both directions, mouse drag and clickable indicators passed. Track navigation changed metadata. Pause froze elapsed time and settled the LEDs. Play resumed animation. |
+| Exceptional states | Missing GPU displayed an em dash and unavailable temperature. Disconnection showed stale age and disabled transport. No session disabled commands. Missing output displayed the analyzer message. |
+| Motion and fullscreen | One-second desktop samples observed approximately 60 canvas draws while active and five with emulated system reduced motion. Switching to Performance stopped canvas draws. Windowed Edge reported fullscreen entry and exit through the dashboard controls. |
+
+### Screenshots
+
+| Screen | Portrait · 390 × 844 | Landscape · 844 × 390 |
+| --- | --- | --- |
+| Performance | [Portrait instruments](phase2/performance-portrait.png) | [Landscape instruments](phase2/performance-landscape.png) |
+| Now Playing | [Portrait analyzer](phase2/now-playing-portrait.png) | [Landscape analyzer](phase2/now-playing-landscape.png) |
+
+## Remaining evidence
+
+Physical Android WebView performance, sustained frame times, TalkBack, display cutouts, lifecycle and native immersive fullscreen remain handset checks. Browser draw counts measure calls to the canvas renderer on the reference PC. Production sensors, media sessions, FFT, enrollment and LAN transport remain later milestones. The Android toolchain and APK gates remain deferred.
