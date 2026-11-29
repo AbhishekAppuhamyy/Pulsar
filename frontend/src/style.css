@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   color-scheme: dark;
   font-family: 'Space Grotesk', sans-serif;
   color: #eaf6ff;
@@ -18,7 +18,7 @@
 body {
   margin: 0;
   min-height: 100svh;
-  background: radial-gradient(ellipse at 48% -35%, #12263e, transparent 66%);
+  background: #030914;
 }
 main {
   max-width: 1380px;
@@ -237,13 +237,16 @@ h1 {
 .performance,
 .media-grid {
   display: grid;
-  grid-template-columns: 1.14fr 1fr;
-  gap: 16px;
+  grid-template-columns: 1.18fr 1fr;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-top: 2px solid #466682;
+  background: var(--border);
 }
 .load-bank,
 .scopes {
   display: grid;
-  gap: 14px;
+  gap: 1px;
   min-width: 0;
 }
 .load-bank {
@@ -253,8 +256,6 @@ h1 {
   grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 .instrument {
-  border: 1px solid var(--border);
-  border-radius: 12px;
   background: var(--surface);
   min-width: 0;
   padding: clamp(14px, 1.55vw, 24px);
@@ -276,7 +277,7 @@ h2 svg {
 .dial {
   text-align: center;
   position: relative;
-  background: linear-gradient(160deg, var(--card), var(--surface) 68%);
+  background: #091322;
 }
 .dial h2 {
   text-align: left;
@@ -305,7 +306,7 @@ h2 svg {
 }
 .track,
 .arc {
-  stroke-width: 8;
+  stroke-width: 3;
 }
 .track {
   stroke: #1a304a;
@@ -317,7 +318,7 @@ h2 svg {
   );
 }
 .ticks {
-  stroke: #647d98;
+  stroke: #68829d;
   stroke-width: 1.3;
 }
 .face text {
@@ -326,10 +327,10 @@ h2 svg {
 .reading {
   fill: #eaf6ff;
   font: 42px var(--mono);
-  letter-spacing: -4px;
+  letter-spacing: -2px;
 }
 .percent {
-  font-size: 19px;
+  font-size: 17px;
   letter-spacing: -1px;
   fill: var(--muted);
 }
@@ -354,9 +355,8 @@ h2 svg {
   height: 14px;
 }
 .model {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
-  margin-top: 13px;
+  padding-top: 2px;
+  margin-top: 3px;
   font-size: 11px;
   color: var(--muted);
 }
@@ -387,12 +387,11 @@ h2 svg {
 .segments i {
   flex: 1;
   height: 17px;
-  background: #192e46;
-  border-radius: 1px;
+  background: #203247;
+  transform: skewX(-18deg);
 }
 .segments .lit {
   background: var(--cyan);
-  box-shadow: 0 0 5px #38bdf82b;
 }
 .ram-caption {
   gap: 6px;
@@ -514,7 +513,12 @@ h2 svg {
   background: var(--cyan);
 }
 .media-grid {
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: 1.55fr 1fr;
+  border: 1px solid #365169;
+  border-block: 3px solid #3a5165;
+  padding: clamp(4px, .65vw, 10px);
+  gap: 1px;
+  background: var(--card);
 }
 .analyzer,
 .player {
@@ -524,9 +528,9 @@ h2 svg {
 .analyzer-well {
   position: relative;
   margin: 20px 0 8px;
-  background: #060e19;
-  border: 1px solid var(--border);
-  padding: 12px;
+  background: #050e15;
+  border-block: 1px solid #214250;
+  padding: 8px 0;
   flex: 1;
   min-height: 130px;
   display: flex;
@@ -555,8 +559,8 @@ h2 svg {
 .metadata > svg {
   color: var(--ice);
 }
-.player {
-  background: var(--card);
+.player, .analyzer {
+  background: #050e15;
 }
 .player small {
   color: var(--ice);
@@ -571,7 +575,10 @@ h2 svg {
   margin-bottom: 12px;
 }
 .metadata h2 {
-  font-size: clamp(24px, 3.2vw, 48px);
+  font: 500 clamp(22px, 2.65vw, 40px) var(--mono);
+  text-transform: uppercase;
+  color: var(--ice);
+  text-shadow: 0 0 8px #38bdf83a;
   line-height: 1.03;
   letter-spacing: -0.055em;
   overflow-wrap: anywhere;
@@ -597,21 +604,29 @@ progress::-webkit-progress-value {
   margin: 8px 0;
 }
 .controls {
-  justify-content: center;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1fr;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid #28404c;
 }
 .controls button {
-  border-radius: 50%;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  padding: 0;
+  min-width: 0;
+  border: 1px solid #294156;
+  border-bottom: 3px solid #132130;
+  border-radius: 2px;
+  background: #152536;
+  color: #c6d9e6;
+  font: 10px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
 }
 .controls .play {
-  background: var(--ice);
-  color: var(--surface);
-  width: 54px;
-  height: 54px;
+  background: #193647;
+  color: var(--ice);
+  border-top-color: var(--ice);
 }
+.controls button:active:enabled { background: #203d50; }
 .controls svg {
   fill: currentColor;
 }
@@ -650,6 +665,54 @@ select {
 [data-reduced='true'] * {
   transition-duration: 0s !important;
 }
+/* The dial sweep, graduations and pointer share one calibrated scale. */
+.performance { gap: 1px; }
+.dial h2 { font-style: italic; letter-spacing: .04em; }
+.ticks .major { stroke: #c1d4e2; stroke-width: 2.4; }
+.reading .percent { letter-spacing: 0; }
+.pointer { fill: var(--signal); }
+.dial-limit { font-size: 9px; fill: #cad8e6; }
+.temperature {
+  width: fit-content;
+  margin: 0 auto;
+  padding: 2px 9px;
+  background: #132435;
+  border-inline: 2px solid var(--signal);
+}
+.scope { background: #091522; }
+.plot svg { background-color: #060f1b; border-right: 1px solid #587289; }
+.memory { background: #101f32; }
+.segments { padding-inline: 3px; }
+.segments i:nth-child(10n):not(:last-child) { margin-right: 3px; }
+.analyzer .scope-title h2 {
+  font: 500 clamp(12px, 1.1vw, 16px) var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--ice);
+}
+.player .scope-title { border-bottom: 1px solid #233b46; padding-bottom: 7px; }
+.player .scope-title small {
+  border: 1px solid #28505b;
+  padding: 2px 5px;
+  letter-spacing: .08em;
+  color: var(--ice);
+}
+.player .metadata p { font-family: var(--mono); font-size: .88rem; }
+.analyzer .output { text-transform: uppercase; letter-spacing: .09em; }
+.times { color: #afd5df; }
+@media (orientation:portrait) and (min-height:740px) and (max-width:800px) {
+  .performance .scopes { grid-template-columns: 1fr; }
+  .scopes .scope {
+    display: grid;
+    grid-template-columns: minmax(120px,.8fr) minmax(0,1fr);
+    column-gap: 8px;
+  }
+  .scope .scope-title { grid-column: 1; align-self: end; }
+  .scope .plot { grid-column: 2; grid-row: 1 / span 2; }
+  .scope .legend { grid-column: 1; }
+  .scope .axis { grid-column: 2; }
+  .scope .scope-title small { display: none; }
+}
 @media (max-width: 800px) {
   main {
     padding-inline: max(14px, env(safe-area-inset-left))
@@ -674,12 +737,7 @@ select {
   .descriptor {
     display: none;
   }
-  .performance,
-  .load-bank,
-  .scopes,
-  .media-grid {
-    gap: 8px;
-  }
+
   .instrument {
     padding: 12px;
   }
@@ -795,7 +853,7 @@ select {
     padding: 8px 10px;
   }
   .face {
-    height: clamp(68px, 21vh, 108px);
+    height: clamp(68px, calc(52vh - 96px), 125px);
     margin: 1px auto;
   }
   .model {
@@ -849,10 +907,7 @@ select {
   .output {
     margin-top: 8px;
   }
-  .controls .play {
-    width: 48px;
-    height: 48px;
-  }
+
 }
 @media (max-width: 670px) and (orientation: landscape) {
   header {

@@ -1,5 +1,5 @@
-﻿import { memo, useCallback, useEffect, useState } from 'react'
-import { Disc3, Music2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import { memo, useCallback, useEffect, useState } from 'react'
+import { Disc3, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { Analyzer } from './Analyzer'
 import type { SubscribeSpectrum } from './spectrum'
 import { fixtureBands, tracks, type Scenario } from './transport/fixtures'
@@ -82,7 +82,6 @@ export const Player = memo(function Player({
           </small>
         </div>
         <div className="metadata" aria-live="polite">
-          <Music2 />
           <h2>{noSession ? 'No media session' : track.title}</h2>
           {!noSession && <p>{track.artist}</p>}
         </div>
@@ -102,6 +101,7 @@ export const Player = memo(function Player({
             onClick={() => skip(-1)}
           >
             <SkipBack />
+            <span>Prev</span>
           </button>
           <button
             className="play"
@@ -110,6 +110,7 @@ export const Player = memo(function Player({
             onClick={toggle}
           >
             {clock.playing ? <Pause /> : <Play />}
+            <span>{clock.playing ? 'Pause' : 'Play'}</span>
           </button>
           <button
             aria-label="Next track"
@@ -117,6 +118,7 @@ export const Player = memo(function Player({
             onClick={() => skip(1)}
           >
             <SkipForward />
+            <span>Next</span>
           </button>
         </div>
       </article>

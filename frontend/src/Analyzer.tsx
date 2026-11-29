@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AudioLines } from 'lucide-react'
 import {
   advanceMeter,
@@ -32,7 +32,7 @@ export function Analyzer({
     const meters = bank.current
     const colors = Array.from(
       { length: 16 },
-      (_, i) => 'rgb(' + [22 + i, 138 + i * 3, 255 - i * 0.4].join(',') + ')',
+      (_, i) => 'rgb(' + [22 + i * 2, 145 + i * 5, 240 + i].join(',') + ')',
     )
     function schedule() {
       if (raf || timer) return
@@ -70,12 +70,12 @@ export function Analyzer({
               ? '#67E8F9'
               : j < segments
                 ? colors[j]
-                : '#102238'
+                : '#0c1c29'
           ctx!.fillRect(
             i * pitch,
             (15 - j) * row,
             Math.max(1, pitch - 2),
-            Math.max(1, row - 2),
+            Math.max(1, row * 0.68),
           )
         }
       }

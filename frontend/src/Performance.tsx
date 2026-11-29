@@ -1,4 +1,4 @@
-﻿import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { animate } from 'motion'
 import {
   Activity,
@@ -14,18 +14,28 @@ import type { Sample } from './transport/fixtures'
 
 const mono = (n: number) => n.toFixed(1)
 const dialPath = 'M 31.18 145.15 A 84 84 0 1 1 168.82 145.15'
-const ticks = Array.from({ length: 55 }, (_, i) => {
-  const angle = ((140 + (i * 260) / 54) * Math.PI) / 180
-  const r = i % 3 === 0 ? 69 : 73
+function dialPoint(percent: number, radius: number) {
+  const angle = ((145 + percent * 2.5) * Math.PI) / 180
+  return { x: 100 + radius * Math.cos(angle), y: 97 + radius * Math.sin(angle) }
+}
+
+const ticks = Array.from({ length: 51 }, (_, i) => {
+  const major = i % 5 === 0
+  const start = dialPoint(i * 2, major ? 70 : 76)
+  const end = dialPoint(i * 2, 81)
   return (
     <line
       key={i}
-      x1={100 + r * Math.cos(angle)}
-      y1={97 + r * Math.sin(angle)}
-      x2={100 + 77 * Math.cos(angle)}
-      y2={97 + 77 * Math.sin(angle)}
+      className={major ? 'major' : undefined}
+      x1={start.x} y1={start.y}
+      x2={end.x} y2={end.y}
     />
   )
+})
+
+const graduations = [0, 20, 40, 60, 80, 100].map(value => {
+  const { x, y } = dialPoint(value, 60)
+  return <text key={value} className="dial-limit" x={x} y={y + 3}>{value}</text>
 })
 
 function Dial({
@@ -41,12 +51,14 @@ function Dial({
 }) {
   const number = useRef<SVGTSpanElement>(null)
   const arc = useRef<SVGPathElement>(null)
+  const pointer = useRef<SVGPolygonElement>(null)
   const displayed = useRef(value ?? 0)
   useEffect(() => {
     function draw(v: number) {
       displayed.current = v
       number.current!.textContent = value === null ? '—' : String(Math.round(v))
       arc.current!.style.strokeDasharray = v + ' 100'
+      pointer.current!.setAttribute('transform', `rotate(${145 + 2.5 * v} 100 97)`)
     }
     if (reduced || value === null) {
       draw(value ?? 0)
@@ -87,18 +99,14 @@ function Dial({
         <path className="track" d={dialPath} />
         <path className="arc" ref={arc} pathLength="100" d={dialPath} />
         <g className="ticks">{ticks}</g>
+        {graduations}
+        <polygon ref={pointer} className="pointer" points="165,97 184,93 184,101" visibility={value === null ? 'hidden' : 'visible'} />
         <text className="reading" x="100" y="99">
           <tspan ref={number} />
-          {value !== null && <tspan className="percent">%</tspan>}
+          {value !== null && <tspan className="percent" dx="2">%</tspan>}
         </text>
         <text className="dial-label" x="100" y="117">
           {value === null ? 'NO READING' : 'UTILIZATION'}
-        </text>
-        <text className="dial-limit" x="43" y="151">
-          0
-        </text>
-        <text className="dial-limit" x="153" y="151">
-          100
         </text>
       </svg>
       <div className="temperature">
