@@ -94,6 +94,9 @@ export const Player = memo(function Player({
           <span>{noSession ? '—' : formatTime(position)}</span>
           <span>{noSession ? '—' : formatTime(track.duration)}</span>
         </div>
+      </article>
+      <div className="receiver-rail">
+        <div className="output"><i />PC audio output</div>
         <div className="controls">
           <button
             aria-label="Previous track"
@@ -121,7 +124,7 @@ export const Player = memo(function Player({
             <span>Next</span>
           </button>
         </div>
-      </article>
+      </div>
     </div>
   )
 })

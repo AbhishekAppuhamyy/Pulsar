@@ -30,6 +30,12 @@ Now Playing uses a rectangular receiver faceplate around a dark VFD-style displa
 
 The refinement added no dependencies. The fixture providers, spectrum timing, tests and loopback preview configuration carry forward from the first Phase 2 build.
 
+## Cockpit and receiver detail pass
+
+The paired dials now share a continuous hood. Five sectors divide each 250-degree sweep into equal load ranges. Three tick lengths distinguish the major graduations, midpoints and subdivisions. A spindle-mounted needle follows the existing gauge tween, and the inset percentage sits below its sweep. The RAM meter rises in four capacity groups with a 0–100% scale. Each telemetry strip pairs a solid primary trace with a dashed secondary trace and a matching legend.
+
+The receiver places its spectrum and metadata inside one recessed display. Elapsed time has larger numerals than the total duration. A separate full-width rail holds the PC output indicator and the three transport keys. Raised key edges and recessed key wells separate the controls from the illuminated readouts. The existing fonts, fixtures, animation timing and dependencies serve both screens.
+
 ## Dependency decisions
 
 Swiper 12.2.0 handles touch and mouse gestures. Motion 12.23.24 handles interruptible gauge transitions. Both are exactly pinned in the npm manifest and lockfile. Installation passed strict engine and peer checks with Node 22.13.0, React/React DOM 19.3.1 and Vite 8.4.0. Motion declares React 19 peer support. The four fixed-scale traces use SVG paths and the instrument layout uses CSS grid and media queries. This kept Recharts and Tailwind out of the dependency tree for this milestone.
@@ -40,7 +46,7 @@ The production bundle ran on the Phase 1 Windows reference PC (Core i7-13650HX, 
 
 | Check | Result |
 | --- | --- |
-| ESLint, TypeScript 5.9.3 and Vite production build | Passed. Main JS approximately 121.4 kB gzip and CSS 5.1 kB gzip. |
+| ESLint, TypeScript 5.9.3 and Vite production build | Passed. Main JS approximately 121.6 kB gzip and CSS 5.9 kB gzip. |
 | Vitest 4.1.12 | Five tests passed. Cases cover deterministic readings, 24 bounded bands, attack across frame rates, peak hold, stepped release, silence and discrete reduced-motion levels. |
 | .NET 10 Release build and existing backend tests | All four projects built with warnings treated as errors. Six xUnit cases passed, including the existing loopback TLS transport test. |
 | Layout | Both screens fit 360 × 640, 390 × 844, 640 × 360, 844 × 390 and 1280 × 800 CSS pixels. Document width and height matched each viewport at default text size. |
@@ -49,6 +55,8 @@ The production bundle ran on the Phase 1 Windows reference PC (Core i7-13650HX, 
 | Motion and fullscreen | One-second desktop samples observed approximately 60 canvas draws while active and five with emulated system reduced motion. Switching to Performance stopped canvas draws. Windowed Edge reported fullscreen entry and exit through the dashboard controls. |
 
 The refinement run passed ESLint, a separate TypeScript check, the production build, five Vitest cases and six backend tests. Edge exercised both screens at all five listed viewport sizes with no document overflow. Touch swipes, clickable page indicators, pause/resume, track changes, missing sensors, stale status, missing audio, absent media and reduced-motion navigation passed. The mouse-drag, frame-count and windowed fullscreen results above are from the original Phase 2 run.
+
+The cockpit and receiver detail pass repeated the locked restores, four-project Release build, ESLint, TypeScript, production build, five Vitest cases and six backend tests. The final viewport check covered both screens at all five listed sizes. Tighter vertical spacing on compact phones resolved a seven-pixel overflow at 360 × 640. The four images below show the revised production build.
 
 ### Screenshots
 

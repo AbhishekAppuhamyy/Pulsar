@@ -133,10 +133,6 @@ export function Analyzer({
           <span key={l}>{l}</span>
         ))}
       </div>
-      <div className="output">
-        <i />
-        PC audio output
-      </div>
     </article>
   )
 }

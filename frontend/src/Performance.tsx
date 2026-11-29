@@ -20,13 +20,14 @@ function dialPoint(percent: number, radius: number) {
 }
 
 const ticks = Array.from({ length: 51 }, (_, i) => {
-  const major = i % 5 === 0
-  const start = dialPoint(i * 2, major ? 70 : 76)
+  const major = i % 10 === 0
+  const midpoint = i % 5 === 0
+  const start = dialPoint(i * 2, major ? 64 : midpoint ? 70 : 76)
   const end = dialPoint(i * 2, 81)
   return (
     <line
       key={i}
-      className={major ? 'major' : undefined}
+      className={major ? 'major' : midpoint ? 'midpoint' : undefined}
       x1={start.x} y1={start.y}
       x2={end.x} y2={end.y}
     />
@@ -34,7 +35,7 @@ const ticks = Array.from({ length: 51 }, (_, i) => {
 })
 
 const graduations = [0, 20, 40, 60, 80, 100].map(value => {
-  const { x, y } = dialPoint(value, 60)
+  const { x, y } = dialPoint(value, 55)
   return <text key={value} className="dial-limit" x={x} y={y + 3}>{value}</text>
 })
 
@@ -98,14 +99,19 @@ function Dial({
         />
         <path className="track" d={dialPath} />
         <path className="arc" ref={arc} pathLength="100" d={dialPath} />
+        <path className="range-sectors" d={dialPath} pathLength="100"
+          strokeDasharray="18.8 1.2" transform="translate(100 97) scale(1.085) translate(-100 -97)" />
         <g className="ticks">{ticks}</g>
         {graduations}
-        <polygon ref={pointer} className="pointer" points="165,97 184,93 184,101" visibility={value === null ? 'hidden' : 'visible'} />
-        <text className="reading" x="100" y="99">
+        <polygon ref={pointer} className="pointer" points="90,95 175,96 182,97 175,98 90,100" visibility={value === null ? 'hidden' : 'visible'} />
+        <circle className="hub" cx="100" cy="97" r="7" />
+        <circle className="spindle" cx="100" cy="97" r="2.5" />
+        <path className="odometer" d="M65 106 H135 L141 113 V144 H59 V113 Z" />
+        <text className="reading" x="100" y="135">
           <tspan ref={number} />
           {value !== null && <tspan className="percent" dx="2">%</tspan>}
         </text>
-        <text className="dial-label" x="100" y="117">
+        <text className="dial-label" x="100" y="155">
           {value === null ? 'NO READING' : 'UTILIZATION'}
         </text>
       </svg>
@@ -238,6 +244,7 @@ export const Performance = memo(function Performance({
               <i key={i} className={i < Math.round(pct * 0.4) ? 'lit' : ''} />
             ))}
           </div>
+          <div className="capacity-scale" aria-hidden="true"><span>0</span><span>50</span><span>100%</span></div>
           <div className="ram-caption">
             <b>{mono(latest.used / 1024 ** 3)} GiB</b> used <span>/</span>{' '}
             {latest.total / 1024 ** 3} GiB total
