@@ -19,6 +19,18 @@ function dialPoint(percent: number, radius: number) {
   return { x: 100 + radius * Math.cos(angle), y: 97 + radius * Math.sin(angle) }
 }
 
+// Presentation thresholds for the fixture instruments.
+const loadLimits = { caution: 80, critical: 95 }
+const cpuThermalLimits = { caution: 85, critical: 95 }
+const gpuThermalLimits = { caution: 80, critical: 90 }
+
+function level(value: number | null, limits: typeof loadLimits) {
+  if (value === null) return 'unavailable'
+  if (value >= limits.critical) return 'critical'
+  if (value >= limits.caution) return 'caution'
+  return 'normal'
+}
+
 const ticks = Array.from({ length: 51 }, (_, i) => {
   const major = i % 10 === 0
   const midpoint = i % 5 === 0
@@ -27,6 +39,7 @@ const ticks = Array.from({ length: 51 }, (_, i) => {
   return (
     <line
       key={i}
+      data-level={level(i * 2, loadLimits)}
       className={major ? 'major' : midpoint ? 'midpoint' : undefined}
       x1={start.x} y1={start.y}
       x2={end.x} y2={end.y}
@@ -82,6 +95,7 @@ function Dial({
         <span className="descriptor">{gpu ? 'Graphics' : 'Processor'}</span>
       </h2>
       <svg
+        data-level={level(value, loadLimits)}
         className="face"
         viewBox="0 0 200 157"
         role="img"
@@ -115,7 +129,7 @@ function Dial({
           {value === null ? 'NO READING' : 'UTILIZATION'}
         </text>
       </svg>
-      <div className="temperature">
+      <div className="temperature" data-level={level(temp, gpu ? gpuThermalLimits : cpuThermalLimits)}>
         <Thermometer />
         {temp === null ? 'Unavailable' : temp + ' °C'}
       </div>
@@ -225,13 +239,14 @@ export const Performance = memo(function Performance({
   latest: Sample
   reduced: boolean
 }) {
-  const pct = Math.round((latest.used / latest.total) * 100)
+  const usage = (latest.used / latest.total) * 100
+  const pct = Math.round(usage)
   return (
     <div className="performance">
       <div className="load-bank">
         <Dial value={latest.cpu} temp={latest.cpuTemp} reduced={reduced} />
         <Dial gpu value={latest.gpu} temp={latest.gpuTemp} reduced={reduced} />
-        <article className="memory instrument">
+        <article className="memory instrument" data-level={level(usage, loadLimits)}>
           <div className="scope-title">
             <h2>
               <MemoryStick />

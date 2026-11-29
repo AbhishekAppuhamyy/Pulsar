@@ -36,6 +36,21 @@ The paired dials now share a continuous hood. Five sectors divide each 250-degre
 
 The receiver places its spectrum and metadata inside one recessed display. Elapsed time has larger numerals than the total duration. A separate full-width rail holds the PC output indicator and the three transport keys. Raised key edges and recessed key wells separate the controls from the illuminated readouts. The existing fonts, fixtures, animation timing and dependencies serve both screens.
 
+## Instrument and phosphor colors
+
+The cockpit uses cool white for normal dial numerals, blue and ice cyan for the needles, and a neutral gray-blue for unavailable readings. The upper scale ticks mark the caution and critical load ranges even at idle. Temperature and RAM readouts take their color from their own measurements. The RAM strip uses the underlying capacity fraction before display rounding. Solid blue and dashed pale blue identify the two telemetry channels at every rate.
+
+| Fixture reading | Amber begins | Red begins |
+| --- | --- | --- |
+| CPU or GPU utilization | 80% | 95% |
+| Physical memory used | 80% | 95% |
+| CPU temperature | 85 °C | 95 °C |
+| GPU temperature | 80 °C | 90 °C |
+
+These inclusive thresholds are fixture display conventions. Hardware-specific thermal limits would require provider information in a later milestone.
+
+The receiver uses a dark display well with dim teal inactive segments. Lit segments use phosphor cyan and aqua, with pale cyan reserved for held peaks. The track title, elapsed time and progress indicator share the display palette. The transport keys retain a subdued blue metal finish. Canvas reads the receiver's CSS colors once per subscription. The color pass added no dependencies.
+
 ## Dependency decisions
 
 Swiper 12.2.0 handles touch and mouse gestures. Motion 12.23.24 handles interruptible gauge transitions. Both are exactly pinned in the npm manifest and lockfile. Installation passed strict engine and peer checks with Node 22.13.0, React/React DOM 19.3.1 and Vite 8.4.0. Motion declares React 19 peer support. The four fixed-scale traces use SVG paths and the instrument layout uses CSS grid and media queries. This kept Recharts and Tailwind out of the dependency tree for this milestone.
@@ -46,8 +61,8 @@ The production bundle ran on the Phase 1 Windows reference PC (Core i7-13650HX, 
 
 | Check | Result |
 | --- | --- |
-| ESLint, TypeScript 5.9.3 and Vite production build | Passed. Main JS approximately 121.6 kB gzip and CSS 5.9 kB gzip. |
-| Vitest 4.1.12 | Five tests passed. Cases cover deterministic readings, 24 bounded bands, attack across frame rates, peak hold, stepped release, silence and discrete reduced-motion levels. |
+| ESLint, TypeScript 5.9.3 and Vite production build | Passed. Main JS approximately 121.7 kB gzip and CSS 6.2 kB gzip. |
+| Vitest 4.1.12 | Ten tests passed. Five exercise the fixture color thresholds and missing readings. The other cases cover deterministic readings, 24 bounded bands, attack across frame rates, peak hold, stepped release, silence and discrete reduced-motion levels. |
 | .NET 10 Release build and existing backend tests | All four projects built with warnings treated as errors. Six xUnit cases passed, including the existing loopback TLS transport test. |
 | Layout | Both screens fit 360 × 640, 390 × 844, 640 × 360, 844 × 390 and 1280 × 800 CSS pixels. Document width and height matched each viewport at default text size. |
 | Navigation and media | Touch swipes in both directions, mouse drag and clickable indicators passed. Track navigation changed metadata. Pause froze elapsed time and settled the LEDs. Play resumed animation. |
@@ -57,6 +72,8 @@ The production bundle ran on the Phase 1 Windows reference PC (Core i7-13650HX, 
 The refinement run passed ESLint, a separate TypeScript check, the production build, five Vitest cases and six backend tests. Edge exercised both screens at all five listed viewport sizes with no document overflow. Touch swipes, clickable page indicators, pause/resume, track changes, missing sensors, stale status, missing audio, absent media and reduced-motion navigation passed. The mouse-drag, frame-count and windowed fullscreen results above are from the original Phase 2 run.
 
 The cockpit and receiver detail pass repeated the locked restores, four-project Release build, ESLint, TypeScript, production build, five Vitest cases and six backend tests. The final viewport check covered both screens at all five listed sizes. Tighter vertical spacing on compact phones resolved a seven-pixel overflow at 360 × 640. The four images below show the revised production build.
+
+The color pass passed the complete repository verification script. In portrait and landscape, Edge reported the expected computed temperature and RAM colors for amber and red, neutral text for unavailable temperature, and the expected Canvas pixels for inactive, active and peak segments. Calculated contrast against the dial face is 5.84:1 for red temperature text and 10.09:1 for amber. Phosphor cyan text against the receiver panel is 12.82:1.
 
 ### Screenshots
 

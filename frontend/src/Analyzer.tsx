@@ -30,10 +30,11 @@ export function Analyzer({
       timer = 0
     let frame: SpectrumFrame = { state: 'silence', bands: [] }
     const meters = bank.current
-    const colors = Array.from(
-      { length: 16 },
-      (_, i) => 'rgb(' + [22 + i * 2, 145 + i * 5, 240 + i].join(',') + ')',
-    )
+    const palette = getComputedStyle(el)
+    const phosphor = palette.getPropertyValue('--phosphor').trim()
+    const aqua = palette.getPropertyValue('--aqua').trim()
+    const peak = palette.getPropertyValue('--peak').trim()
+    const off = palette.getPropertyValue('--segment-off').trim()
     function schedule() {
       if (raf || timer) return
       const delay = reduced ? 200 - (performance.now() - last) : 0
@@ -67,10 +68,10 @@ export function Analyzer({
         for (let j = 0; j < 16; j++) {
           ctx!.fillStyle =
             j === meter.peak - 1
-              ? '#67E8F9'
+              ? peak
               : j < segments
-                ? colors[j]
-                : '#0c1c29'
+                ? (j < 8 ? phosphor : aqua)
+                : off
           ctx!.fillRect(
             i * pitch,
             (15 - j) * row,
