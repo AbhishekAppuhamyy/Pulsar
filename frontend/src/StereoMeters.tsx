@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { memo, useEffect, useRef, type RefObject } from 'react'
 import type { StereoMeterData } from './transport/protocol'
 
 // Independent scripted fixture envelopes; neither channel consumes spectrum bands.
@@ -9,7 +9,7 @@ function fixtureStereo(seconds: number) {
   ]
 }
 
-export function StereoMeters({
+export const StereoMeters = memo(function StereoMeters({
   active,
   reduced,
   audible,
@@ -27,6 +27,7 @@ export function StereoMeters({
   const isLive = liveStereoRef !== undefined
   const needles = useRef<(SVGLineElement | null)[]>([])
   const levels = useRef([0, 0])
+  const lastAngles = useRef([Number.NaN, Number.NaN])
 
   useEffect(() => {
     if (!active) return
@@ -60,10 +61,14 @@ export function StereoMeters({
         let v = levels.current[i] + (targets[i] - levels.current[i]) * blend
         if (v < 0.001) v = 0
         levels.current[i] = v
-        needles.current[i]?.setAttribute(
-          'transform',
-          `rotate(${-48 + v * 96} 80 92)`,
-        )
+        const angle = -48 + v * 96
+        if (Math.abs(angle - lastAngles.current[i]) >= 0.05 || Number.isNaN(lastAngles.current[i])) {
+          lastAngles.current[i] = angle
+          needles.current[i]?.setAttribute(
+            'transform',
+            `rotate(${angle.toFixed(2)} 80 92)`,
+          )
+        }
       }
 
       const keepRunning = isLive
@@ -141,4 +146,4 @@ export function StereoMeters({
       <small role="status">{statusLabel}</small>
     </article>
   )
-}
+})

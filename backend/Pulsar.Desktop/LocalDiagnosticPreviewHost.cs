@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -241,11 +242,19 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
                 // Push latest frame immediately so UI initializes without waiting.
                 channel.Writer.TryWrite(_telemetry.LatestSpectrum);
 
+                var buffer = new ArrayBufferWriter<byte>(512);
+
                 await foreach (StreamEnvelope<SpectrumFrameData> frame in channel.Reader.ReadAllAsync(context.RequestAborted).ConfigureAwait(false))
                 {
-                    string json = JsonSerializer.Serialize(frame, PulsarJson.Options);
-                    byte[] payloadBytes = Encoding.UTF8.GetBytes($"data: {json}\n\n");
-                    await context.Response.Body.WriteAsync(payloadBytes, context.RequestAborted).ConfigureAwait(false);
+                    buffer.Clear();
+                    buffer.Write("data: "u8);
+                    using (var writer = new Utf8JsonWriter(buffer))
+                    {
+                        JsonSerializer.Serialize(writer, frame, PulsarJson.Options);
+                    }
+                    buffer.Write("\n\n"u8);
+
+                    await context.Response.Body.WriteAsync(buffer.WrittenMemory, context.RequestAborted).ConfigureAwait(false);
                     await context.Response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
                 }
             }

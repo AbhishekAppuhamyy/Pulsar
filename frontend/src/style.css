@@ -109,7 +109,6 @@ header {
   stroke: var(--ice);
   stroke-width: 2.6;
   stroke-linejoin: round;
-  filter: drop-shadow(0 0 5px #38bdf849);
 }
 nav {
   align-self: stretch;
@@ -261,6 +260,7 @@ h1 {
   background: var(--surface);
   min-width: 0;
   padding: clamp(14px, 1.55vw, 24px);
+  contain: layout style paint;
 }
 h2 {
   gap: 9px;
@@ -315,9 +315,6 @@ h2 svg {
 }
 .arc {
   stroke: var(--signal);
-  filter: drop-shadow(
-    0 0 2px color-mix(in srgb, var(--signal) 42%, transparent)
-  );
 }
 .ticks {
   stroke: #68829d;

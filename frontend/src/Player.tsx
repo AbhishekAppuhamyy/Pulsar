@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Disc3, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { StereoMeters } from './StereoMeters'
 import { musicStyles, themeTokens, type Appearance } from './themes'
@@ -50,6 +50,72 @@ function formatLiveStatus(connected: boolean, media: MediaData | null): string {
   }
 }
 
+const PlaybackTimeline = memo(function PlaybackTimeline({
+  active,
+  playing,
+  disabled,
+  baseSec,
+  anchoredAt,
+  durationSec,
+  rate,
+  wrap,
+}: {
+  active: boolean
+  playing: boolean
+  disabled: boolean
+  baseSec: number | null
+  anchoredAt: number
+  durationSec: number | null
+  rate: number
+  wrap: boolean
+}) {
+  const [now, setNow] = useState(() => performance.now())
+
+  useEffect(() => {
+    if (!active || !playing || disabled || baseSec === null) return
+    setNow(performance.now())
+    const timer = setInterval(() => setNow(performance.now()), 500)
+    return () => clearInterval(timer)
+  }, [active, playing, disabled, baseSec])
+
+  let posSec: number | null = null
+  if (!disabled && baseSec !== null) {
+    const elapsed = playing ? Math.max(0, (now - anchoredAt) / 1000) * rate : 0
+    const raw = baseSec + elapsed
+    if (durationSec !== null && durationSec > 0) {
+      posSec = wrap ? raw % durationSec : Math.min(durationSec, Math.max(0, raw))
+    } else {
+      posSec = Math.max(0, raw)
+    }
+  }
+
+  const progressValue = disabled
+    ? wrap
+      ? 0
+      : undefined
+    : durationSec !== null && posSec !== null
+      ? posSec
+      : undefined
+  const progressMax = durationSec ?? 100
+  const posText = posSec !== null ? formatTime(posSec) : '—'
+  const durText =
+    !disabled && durationSec !== null ? formatTime(durationSec) : '—'
+
+  return (
+    <>
+      <progress
+        value={progressValue}
+        max={progressMax}
+        aria-label="Playback position"
+      />
+      <div className="times">
+        <span>{posText}</span>
+        <span>{durText}</span>
+      </div>
+    </>
+  )
+})
+
 export const Player = memo(function Player({
   appearance,
   active,
@@ -70,7 +136,6 @@ export const Player = memo(function Player({
     base: 42,
     at: performance.now(),
   }))
-  const [now, setNow] = useState(() => performance.now())
 
   // Live audio stream state (kept in refs so 25 Hz frames never trigger React re-renders).
   const spectrumListenerRef = useRef<((frame: SpectrumFrame) => void) | null>(
@@ -95,23 +160,10 @@ export const Player = memo(function Player({
   const track = tracks[index]
   const fixtureNoSession = scenario === 'noSession'
   const fixtureDisabled = fixtureNoSession || scenario === 'disconnected'
-
-  useEffect(() => {
-    const shouldTick = isLive
-      ? active && livePlaying && liveData?.positionMs !== null
-      : active && clock.playing && !fixtureNoSession
-    if (!shouldTick) return
-    setNow(performance.now())
-    const timer = setInterval(() => setNow(performance.now()), 500)
-    return () => clearInterval(timer)
-  }, [
-    isLive,
-    active,
-    livePlaying,
-    liveData?.positionMs,
-    clock.playing,
-    fixtureNoSession,
-  ])
+  const themeStyle = useMemo(
+    () => themeTokens(musicStyles[appearance.music], appearance.glow),
+    [appearance.music, appearance.glow],
+  )
 
   // Single persistent 25 Hz WASAPI SSE stream for live mode while Now Playing is visible.
   // Independent of appearance.music so theme switching never restarts capture.
@@ -240,7 +292,6 @@ export const Player = memo(function Player({
     }
     const at = performance.now()
     setIndex((index + delta + tracks.length) % tracks.length)
-    setNow(at)
     setClock({ ...clock, base: 0, at })
   }
 
@@ -251,7 +302,6 @@ export const Player = memo(function Player({
     }
     const at = performance.now()
     const base = clock.base + (clock.playing ? (at - clock.at) / 1000 : 0)
-    setNow(at)
     setClock({ playing: !clock.playing, base: base % track.duration, at })
   }
 
@@ -260,10 +310,11 @@ export const Player = memo(function Player({
   let statusBadge: string
   let titleText: string
   let subtitleText: string | null
-  let progressValue: number | undefined
-  let progressMax: number
-  let posText: string
-  let durText: string
+  let timelineDisabled: boolean
+  let timelineBaseSec: number | null
+  let timelineAnchoredAt: number
+  let timelineDurationSec: number | null
+  let timelineRate: number
   let isPlayingState: boolean
   let canPrev: boolean
   let canPlayPause: boolean
@@ -294,27 +345,20 @@ export const Player = memo(function Player({
       subtitleText = parts.length > 0 ? parts.join(' · ') : 'Metadata unavailable'
     }
 
-    const durSec =
+    timelineDisabled = !available
+    timelineDurationSec =
       available && liveData?.durationMs != null && liveData.durationMs > 0
         ? liveData.durationMs / 1000
         : null
-    let posSec: number | null = null
-    if (available && liveData?.positionMs != null && liveData.positionMs >= 0) {
-      const rate =
-        liveData.rate != null && Number.isFinite(liveData.rate) && liveData.rate > 0
-          ? liveData.rate
-          : 1
-      const elapsedSec = livePlaying
-        ? Math.max(0, (now - liveMedia.anchoredAt) / 1000) * rate
-        : 0
-      posSec = liveData.positionMs / 1000 + elapsedSec
-      if (durSec !== null) posSec = Math.min(durSec, Math.max(0, posSec))
-    }
-
-    progressValue = durSec !== null && posSec !== null ? posSec : undefined
-    progressMax = durSec ?? 100
-    posText = posSec !== null ? formatTime(posSec) : '—'
-    durText = durSec !== null ? formatTime(durSec) : '—'
+    timelineBaseSec =
+      available && liveData?.positionMs != null && liveData.positionMs >= 0
+        ? liveData.positionMs / 1000
+        : null
+    timelineAnchoredAt = liveMedia.anchoredAt
+    timelineRate =
+      liveData?.rate != null && Number.isFinite(liveData.rate) && liveData.rate > 0
+        ? liveData.rate
+        : 1
 
     canPrev = Boolean(available && liveData?.canPrevious)
     canNext = Boolean(available && liveData?.canNext)
@@ -322,9 +366,6 @@ export const Player = memo(function Player({
       available && (livePlaying ? liveData?.canPause : liveData?.canPlay),
     )
   } else {
-    const position =
-      (clock.base + (clock.playing ? Math.max(0, now - clock.at) / 1000 : 0)) %
-      track.duration
     isPlayingState = clock.playing
     sourceLabel = 'Demo player'
     statusBadge = fixtureNoSession
@@ -334,10 +375,11 @@ export const Player = memo(function Player({
         : 'PAUSED'
     titleText = fixtureNoSession ? 'No media session' : track.title
     subtitleText = fixtureNoSession ? null : track.artist
-    progressValue = fixtureNoSession ? 0 : position
-    progressMax = track.duration
-    posText = fixtureNoSession ? '—' : formatTime(position)
-    durText = fixtureNoSession ? '—' : formatTime(track.duration)
+    timelineDisabled = fixtureNoSession
+    timelineBaseSec = clock.base
+    timelineAnchoredAt = clock.at
+    timelineDurationSec = track.duration
+    timelineRate = 1
     canPrev = !fixtureDisabled
     canPlayPause = !fixtureDisabled
     canNext = !fixtureDisabled
@@ -347,7 +389,7 @@ export const Player = memo(function Player({
     <div
       className="media-grid"
       data-style={appearance.music}
-      style={themeTokens(musicStyles[appearance.music], appearance.glow)}
+      style={themeStyle}
     >
       {appearance.music === 'analog' ? (
         <StereoMeters
@@ -383,15 +425,16 @@ export const Player = memo(function Player({
           <h2>{titleText}</h2>
           {subtitleText && <p>{subtitleText}</p>}
         </div>
-        <progress
-          value={progressValue}
-          max={progressMax}
-          aria-label="Playback position"
+        <PlaybackTimeline
+          active={active}
+          playing={isPlayingState}
+          disabled={timelineDisabled}
+          baseSec={timelineBaseSec}
+          anchoredAt={timelineAnchoredAt}
+          durationSec={timelineDurationSec}
+          rate={timelineRate}
+          wrap={!isLive}
         />
-        <div className="times">
-          <span>{posText}</span>
-          <span>{durText}</span>
-        </div>
       </article>
       <div className="receiver-rail">
         <div className="output">

@@ -158,9 +158,6 @@ nav button[aria-pressed='true'] {
 .media-grid canvas {
   filter: none;
 }
-.needle-group {
-  will-change: transform;
-}
 
 main[data-mode='gradient'] .performance .face[data-level='normal'] .arc {
   stroke: var(--dial-gradient);
@@ -185,18 +182,7 @@ main[data-mode='gradient']
   --cyan: #38bdf8;
   --muted: #8ea1b8;
   --normal-zone: #0b66ff;
-  background:
-    repeating-linear-gradient(
-      45deg,
-      rgba(255, 255, 255, 0.022) 0 2px,
-      transparent 2px 6px
-    ),
-    repeating-linear-gradient(
-      -45deg,
-      rgba(0, 0, 0, 0.35) 0 2px,
-      transparent 2px 6px
-    ),
-    #0b0e14;
+  background: linear-gradient(180deg, #10151f 0%, #090c12 100%);
   border: 2px solid #2b3443;
   border-top: 3px solid #4d596c;
   border-bottom: 3px solid #090c11;
@@ -389,13 +375,7 @@ main[data-mode='gradient']
   --peak: #d6feff;
   --segment-off: #0d2330;
   --vfd-border: #1b3646;
-  background:
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.018) 0 1px,
-      transparent 1px 4px
-    ),
-    linear-gradient(180deg, #272d36 0%, #171b22 14%, #11151b 86%, #1f252e 100%);
+  background: linear-gradient(180deg, #272d36 0%, #171b22 14%, #11151b 86%, #1f252e 100%);
   border: 2px solid #3c4553;
   border-top: 3px solid #677385;
   border-bottom: 3px solid #0b0e12;
@@ -416,13 +396,7 @@ main[data-mode='gradient']
   box-shadow: inset 0 4px 14px rgba(0, 0, 0, 0.92);
 }
 .media-grid[data-style='vintage'] .analyzer-well {
-  background:
-    repeating-linear-gradient(
-      0deg,
-      rgba(70, 232, 255, 0.03) 0 1px,
-      transparent 1px 3px
-    ),
-    #03080c;
+  background: #03080c;
   border: 1px solid #16303e;
   border-radius: 4px;
   padding: 8px 6px;

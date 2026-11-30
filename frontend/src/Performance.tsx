@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef } from 'react'
+import { memo, useEffect, useId, useMemo, useRef } from 'react'
 import { animate } from 'motion'
 import {
   Activity,
@@ -66,7 +66,7 @@ const graduations = [0, 20, 40, 60, 80, 100].map((value) => {
   )
 })
 
-function Dial({
+const Dial = memo(function Dial({
   style,
   gpu,
   modelName,
@@ -97,22 +97,40 @@ function Dial({
   const arc = useRef<SVGPathElement>(null)
   const pointer = useRef<SVGGElement>(null)
   const displayed = useRef(0)
+  const lastText = useRef<string | null>(null)
+  const lastAngle = useRef(Number.NaN)
+  const lastOffset = useRef(Number.NaN)
   const hasSwept = useRef(false)
 
   useEffect(() => {
     function draw(v: number) {
       displayed.current = v
-      if (number.current) {
-        number.current.textContent =
-          value === null ? '—' : String(Math.round(v))
+      const text = value === null ? '—' : String(Math.round(v))
+      if (number.current && text !== lastText.current) {
+        lastText.current = text
+        number.current.textContent = text
       }
-      if (arc.current) {
-        arc.current.style.strokeDasharray = v + ' 100'
+      const offset = 100 - v
+      if (
+        arc.current &&
+        (Number.isNaN(lastOffset.current) ||
+          Math.abs(offset - lastOffset.current) >= 0.15)
+      ) {
+        lastOffset.current = offset
+        arc.current.setAttribute('stroke-dashoffset', offset.toFixed(2))
       }
-      pointer.current?.setAttribute(
-        'transform',
-        `rotate(${145 + 2.5 * v} 100 97)`,
-      )
+      const angle = 145 + 2.5 * v
+      if (
+        pointer.current &&
+        (Number.isNaN(lastAngle.current) ||
+          Math.abs(angle - lastAngle.current) >= 0.1)
+      ) {
+        lastAngle.current = angle
+        pointer.current.setAttribute(
+          'transform',
+          `rotate(${angle.toFixed(2)} 100 97)`,
+        )
+      }
     }
 
     if (reduced || value === null) {
@@ -269,7 +287,14 @@ function Dial({
               transform="translate(100 91) scale(1.085) translate(-100 -91)"
             />
             <path className="track" d={dialPath} />
-            <path className="arc" ref={arc} pathLength="100" d={dialPath} />
+            <path
+              className="arc"
+              ref={arc}
+              pathLength="100"
+              strokeDasharray="100 100"
+              strokeDashoffset="100"
+              d={dialPath}
+            />
             <path
               className="range-sectors"
               d={dialPath}
@@ -358,6 +383,8 @@ function Dial({
                 className="arc"
                 d={path}
                 pathLength="100"
+                strokeDasharray="100 100"
+                strokeDashoffset="100"
                 style={{
                   stroke:
                     style === 'formula' ? 'url(#' + id + '-zones)' : undefined,
@@ -425,7 +452,7 @@ function Dial({
       </div>
     </article>
   )
-}
+})
 
 type Signal = 'cpu' | 'gpu' | 'down' | 'up'
 function rate(value: number) {
@@ -433,7 +460,7 @@ function rate(value: number) {
     ? mono(value / 1024 ** 2) + ' MiB/s'
     : Math.round(value / 1024) + ' KiB/s'
 }
-function Scope({
+const Scope = memo(function Scope({
   history,
   network = false,
 }: {
@@ -515,7 +542,7 @@ function Scope({
       </div>
     </article>
   )
-}
+})
 
 export const Performance = memo(function Performance({
   appearance = defaults,
@@ -535,14 +562,19 @@ export const Performance = memo(function Performance({
       ? (latest.used / latest.total) * 100
       : null
   const pct = usage === null ? null : Math.round(usage)
+  const themeStyle = useMemo(
+    () =>
+      themeTokens(
+        performanceStyles[appearance.performance],
+        appearance.glow,
+      ),
+    [appearance.performance, appearance.glow],
+  )
   return (
     <div
       className="performance"
       data-style={appearance.performance}
-      style={themeTokens(
-        performanceStyles[appearance.performance],
-        appearance.glow,
-      )}
+      style={themeStyle}
     >
       <div className="load-bank">
         <Dial

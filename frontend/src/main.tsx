@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
@@ -46,6 +46,29 @@ function initialFixtureHistory() {
 }
 function emptyHistory(): (Sample | null)[] {
   return Array.from({ length: 60 }, () => null)
+}
+function sameJson<T>(a: T, b: T): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+function sameMedia(a: MediaData | null, b: MediaData | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return (
+    a.availability === b.availability &&
+    a.sessionId === b.sessionId &&
+    a.sourceApp === b.sourceApp &&
+    a.title === b.title &&
+    a.artist === b.artist &&
+    a.album === b.album &&
+    a.playback === b.playback &&
+    a.positionMs === b.positionMs &&
+    a.durationMs === b.durationMs &&
+    a.rate === b.rate &&
+    a.canPlay === b.canPlay &&
+    a.canPause === b.canPause &&
+    a.canNext === b.canNext &&
+    a.canPrevious === b.canPrevious
+  )
 }
 
 function App() {
@@ -157,12 +180,31 @@ function App() {
     return () => clearInterval(id)
   }, [isLive, page, scenario, hidden, lost])
 
+  // Keep latest live telemetry buffered in refs so hidden Performance slide never re-renders while on Now Playing.
+  const pageRef = useRef(page)
+  pageRef.current = page
+  const bufferedHistoryRef = useRef<(Sample | null)[]>(
+    isLive ? emptyHistory() : [],
+  )
+  const bufferedSampleRef = useRef<Sample>(emptySample)
+  const bufferedDirtyRef = useRef(false)
+
+  useEffect(() => {
+    if (!isLive || page !== 0 || !bufferedDirtyRef.current) return
+    bufferedDirtyRef.current = false
+    setLatestSample(bufferedSampleRef.current)
+    setHistory([...bufferedHistoryRef.current])
+  }, [isLive, page])
+
   // Live loopback diagnostic preview 1 Hz poller (strictly token-authenticated on 127.0.0.1).
   useEffect(() => {
     if (!isLive || !liveToken || hidden) return
     let cancelled = false
+    let inFlight = false
 
     async function poll() {
+      if (inFlight) return
+      inFlight = true
       const t = tick()
       try {
         const res = await fetch('/api/diagnostic/telemetry', {
@@ -173,30 +215,76 @@ function App() {
         const payload = (await res.json()) as LiveDiagnosticPayload
         if (cancelled) return
 
-        setComputerName(payload.computerName)
-        setAvailableGpus(payload.availableGpus)
-        setSelectedGpuId(payload.selectedGpuId)
-        setAvailableNics(payload.availableNetworkAdapters)
-        setSelectedNicId(payload.selectedNetworkAdapterId)
-        setLiveEpoch(payload.snapshot?.epoch ?? null)
-        setLiveMedia(payload.snapshot?.media?.data ?? null)
-        setLiveMediaAnchoredAt(performance.now())
-        setAvailableMediaSessions(payload.availableMediaSessions ?? [])
-        setSelectedMediaSessionId(payload.selectedMediaSessionId ?? null)
-        setLiveConnected(true)
+        setComputerName((prev) =>
+          prev === payload.computerName ? prev : payload.computerName,
+        )
+        setAvailableGpus((prev) =>
+          sameJson(prev, payload.availableGpus) ? prev : payload.availableGpus,
+        )
+        setSelectedGpuId((prev) =>
+          prev === payload.selectedGpuId ? prev : payload.selectedGpuId,
+        )
+        setAvailableNics((prev) =>
+          sameJson(prev, payload.availableNetworkAdapters)
+            ? prev
+            : payload.availableNetworkAdapters,
+        )
+        setSelectedNicId((prev) =>
+          prev === payload.selectedNetworkAdapterId
+            ? prev
+            : payload.selectedNetworkAdapterId,
+        )
+        const nextEpoch = payload.snapshot?.epoch ?? null
+        setLiveEpoch((prev) => (prev === nextEpoch ? prev : nextEpoch))
+
+        const nextMedia = payload.snapshot?.media?.data ?? null
+        setLiveMedia((prev) => {
+          if (sameMedia(prev, nextMedia)) return prev
+          setLiveMediaAnchoredAt(performance.now())
+          return nextMedia
+        })
+        const nextSessions = payload.availableMediaSessions ?? []
+        setAvailableMediaSessions((prev) =>
+          sameJson(prev, nextSessions) ? prev : nextSessions,
+        )
+        const nextSessionId = payload.selectedMediaSessionId ?? null
+        setSelectedMediaSessionId((prev) =>
+          prev === nextSessionId ? prev : nextSessionId,
+        )
+        setLiveConnected((prev) => (prev ? prev : true))
 
         const metrics = payload.snapshot?.metrics?.data
-        setLiveGpuName(metrics?.gpu?.name ?? null)
+        const nextGpuName = metrics?.gpu?.name ?? null
+        setLiveGpuName((prev) => (prev === nextGpuName ? prev : nextGpuName))
         const point = metrics ? metricsDataToSample(metrics) : emptySample
         lastGoodTick.current = t
-        setAge(0)
-        setLatestSample(point)
-        setHistory((current) => [...current.slice(1), point])
+        setAge((prev) => (prev === 0 ? prev : 0))
+
+        bufferedSampleRef.current = point
+        const nextHistory = [...bufferedHistoryRef.current.slice(1), point]
+        bufferedHistoryRef.current = nextHistory
+        if (pageRef.current === 0) {
+          bufferedDirtyRef.current = false
+          setLatestSample(point)
+          setHistory(nextHistory)
+        } else {
+          bufferedDirtyRef.current = true
+        }
       } catch {
         if (cancelled) return
-        setLiveConnected(false)
-        setAge(t - lastGoodTick.current)
-        setHistory((current) => [...current.slice(1), null])
+        setLiveConnected((prev) => (prev ? false : prev))
+        const nextAge = t - lastGoodTick.current
+        setAge((prev) => (prev === nextAge ? prev : nextAge))
+        const nextHistory = [...bufferedHistoryRef.current.slice(1), null]
+        bufferedHistoryRef.current = nextHistory
+        if (pageRef.current === 0) {
+          bufferedDirtyRef.current = false
+          setHistory(nextHistory)
+        } else {
+          bufferedDirtyRef.current = true
+        }
+      } finally {
+        inFlight = false
       }
     }
 
@@ -261,8 +349,16 @@ function App() {
     }
   }
 
-  async function controlLiveMedia(action: MediaControlAction) {
-    if (!liveToken || !liveEpoch || !liveMedia?.sessionId) {
+  const liveControlContextRef = useRef({ liveToken, liveEpoch, liveMedia })
+  liveControlContextRef.current = { liveToken, liveEpoch, liveMedia }
+
+  const controlLiveMedia = useCallback(async (action: MediaControlAction) => {
+    const {
+      liveToken: token,
+      liveEpoch: epoch,
+      liveMedia: media,
+    } = liveControlContextRef.current
+    if (!token || !epoch || !media?.sessionId) {
       setMediaCommandError('No active media session available for playback control.')
       return
     }
@@ -275,12 +371,12 @@ function App() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          [PREVIEW_TOKEN_HEADER]: liveToken,
+          [PREVIEW_TOKEN_HEADER]: token,
         },
         body: JSON.stringify({
           requestId,
-          epoch: liveEpoch,
-          sessionId: liveMedia.sessionId,
+          epoch,
+          sessionId: media.sessionId,
           action,
         }),
       })
@@ -314,7 +410,37 @@ function App() {
     } catch {
       setMediaCommandError('Could not reach live host for playback command.')
     }
-  }
+  }, [])
+
+  const onControlLiveMedia = useCallback(
+    (action: MediaControlAction) => {
+      void controlLiveMedia(action)
+    },
+    [controlLiveMedia],
+  )
+
+  const liveMediaProp = useMemo(
+    () =>
+      isLive
+        ? {
+            connected: liveConnected,
+            token: liveToken,
+            media: liveMedia,
+            anchoredAt: liveMediaAnchoredAt,
+            commandError: mediaCommandError,
+            onControl: onControlLiveMedia,
+          }
+        : undefined,
+    [
+      isLive,
+      liveConnected,
+      liveToken,
+      liveMedia,
+      liveMediaAnchoredAt,
+      mediaCommandError,
+      onControlLiveMedia,
+    ],
+  )
 
   async function fullscreen() {
     try {
@@ -423,18 +549,7 @@ function App() {
             scenario={isLive ? 'normal' : scenario}
             active={!hidden && page === 1}
             reduced={reduced}
-            liveMedia={
-              isLive
-                ? {
-                    connected: liveConnected,
-                    token: liveToken,
-                    media: liveMedia,
-                    anchoredAt: liveMediaAnchoredAt,
-                    commandError: mediaCommandError,
-                    onControl: (action) => void controlLiveMedia(action),
-                  }
-                : undefined
-            }
+            liveMedia={liveMediaProp}
           />
         </SwiperSlide>
       </Swiper>
