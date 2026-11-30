@@ -1,7 +1,6 @@
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;
-using Microsoft.Extensions.DependencyInjection;
+using Pulsar.Core;
 using Pulsar.Server;
 
 namespace Pulsar.Desktop;
@@ -11,9 +10,6 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        var services = new ServiceCollection();
-        services.AddPulsarServer();
-        using var provider = services.BuildServiceProvider();
         if (args is ["--probe", var output])
         {
             using var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write);
@@ -22,20 +18,31 @@ internal static class Program
             return 0;
         }
 
-        var report = new TextBox { Text = "Ready to inspect local providers.", IsReadOnly = true,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, TextWrapping = TextWrapping.Wrap };
-        var button = new Button { Content = "Inspect Windows providers", Padding = new Thickness(12) };
-        button.Click += async (_, _) =>
+        var grantStore = new DpapiDeviceGrantStore();
+        var identityStore = new FileHostIdentityStore();
+        var dataProvider = new DeterministicFixtureProvider();
+        using var host = new PulsarServerHostWrapper(grantStore, identityStore, dataProvider);
+        var certStore = new WindowsCertificateStore();
+
+        var window = new ConnectionWindow(host.Host, certStore);
+        return new Application().Run(window);
+    }
+
+    private sealed class PulsarServerHostWrapper : IDisposable
+    {
+        public PulsarServerHostWrapper(
+            IDeviceGrantStore grantStore,
+            IHostIdentityStore identityStore,
+            IPulsarDataProvider dataProvider)
         {
-            button.IsEnabled = false;
-            try { report.Text = await Task.Run(ProviderProbe.ReadAsync); }
-            finally { button.IsEnabled = true; }
-        };
-        var panel = new DockPanel { Margin = new Thickness(20) };
-        DockPanel.SetDock(button, Dock.Top);
-        panel.Children.Add(button);
-        panel.Children.Add(report);
-        return new Application().Run(new Window { Title = "Pulsar · Provider diagnostics",
-            Width = 640, Height = 480, Content = panel });
+            Host = new PulsarServerHost(grantStore, identityStore, dataProvider);
+        }
+
+        public PulsarServerHost Host { get; }
+
+        public void Dispose()
+        {
+            Host.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 }

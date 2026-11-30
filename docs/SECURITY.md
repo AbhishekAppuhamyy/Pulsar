@@ -29,3 +29,7 @@ Use the SignalR Java client's OkHttp configuration hook for the same pinned TLS 
 Rate-limit invalid enrollment/session attempts per source (five failures per minute) and globally (30 per minute). Allow the pending poll interval in the contract. Cap control dispatch at five commands per second per device. Redact all authorization headers, QR contents, request bodies, connection tokens, media titles and device secrets. Log bounded local operational codes and timings. Discard PCM after analysis. Persist neither audio nor media/metric history.
 
 The trust boundary assumes the desktop user and the phone OS protect their own processes. Physical access to an active QR can claim an invitation, which is why the matching code and local confirmation are part of enrollment. A trusted phone may control the current session until revoked. TLS and pairing cannot prevent a LAN peer from disrupting connectivity.
+
+## Phase 3 verification boundary
+
+Phase 3 implements and verifies the desktop-side security controls (per-user non-exportable CNG leaf certificate, pinned TLS 1.2/1.3 validation helper, single-use 120s invitations, 60s pending claims with 8-hex confirmation codes, DPAPI-protected grant persistence, 5-minute opaque bearer tickets, sliding-window rate limits, browser-origin rejection, on-link subnet checks, identity rotation and live stream revocation) using automated loopback xUnit tests. Native Android certificate pinning, Android Keystore AES-GCM storage and physical LAN verification remain open gates for Phase 8.

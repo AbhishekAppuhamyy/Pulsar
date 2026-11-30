@@ -3,18 +3,18 @@
 
 **Feel Your System.**
 
-## V1 planning status
+## V1 status
 
-Phase 1 provides a working browser fixture dashboard and Windows provider diagnostics. The local preview always displays its fixture label. The desktop diagnostics open without a LAN listener.
+Phase 2.2 provides the loopback fixture dashboard and multi-style theme engine. Phase 3 implements the desktop-side secure connection infrastructure: embedded ASP.NET Core / SignalR host inside WPF, per-user non-exportable TLS leaf certificates, time-limited single-use QR pairing, desktop confirmation, DPAPI-protected device grants, opaque access tickets, rate limiting and immediate device revocation. Production LAN listening starts only after explicit user action in the WPF Connection Manager.
 
 From the repository root in PowerShell:
 
 ```powershell
 npm.cmd --prefix frontend ci
-npm.cmd --prefix frontend run dev
+npm.cmd --prefix frontend run preview -- --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-Open the preview at `http://127.0.0.1:5173/`. In another terminal, run the desktop and verification commands:
+Open the loopback fixture preview at `http://127.0.0.1:4173/`. In another terminal, run the desktop connection manager and full verification script:
 
 ```powershell
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
@@ -22,7 +22,7 @@ dotnet run --project backend/Pulsar.Desktop -c Release
 .\scripts\verify.ps1
 ```
 
-See the [Phase 1 results](docs/PHASE1.md) for dependency versions, provider evidence and outstanding Android checks.
+See [Phase 1 results](docs/PHASE1.md), [Phase 2.2 theme engine](docs/PHASE2.2.md) and [Phase 3 secure connection report](docs/PHASE3.md) for implementation details, verification results and deferred Android handset gates.
 
 A WPF desktop application will sample the PC, follow the current Windows media session and process audio from the playback endpoint. Its embedded ASP.NET Core server will send hardware snapshots at about 1 Hz and 24 processed audio levels at about 25 Hz over SignalR. The Android app will package a React dashboard with Capacitor, with two swipeable screens, Performance and Now Playing.
 

@@ -58,3 +58,7 @@ Register event handlers before subscribing. On the host, register the subscripti
 The server authorizes every invocation, validates the expected session and epoch just before dispatch, then calls the corresponding GSMTC Try method. Serialize commands and retain the completion by (deviceId, requestId) for two minutes. Reserve an in-flight key before invoking Windows so concurrent retries share the original result. Reusing the key with different arguments returns `conflict`. A false result or exception returns `unavailable` unless a new check identifies an unsupported action or changed session. `applied` means the media session accepted the request. After a dropped reply, the phone refreshes state and never automatically resends a skip. A revoked or expired credential closes the connection.
 
 Additional optional fields may be introduced within V1. Readers ignore unknown fields, reject malformed band arrays and handle unknown state values as unavailable. Breaking changes require a new route version.
+
+## Phase 3 implementation notes
+
+All V1 HTTPS routes (`/api/v1/pairings`, `/api/v1/sessions`, `/api/v1/snapshot`) and the WebSockets-only SignalR hub (`/hubs/v1/dashboard` with `Subscribe` and `ControlMedia`) are implemented in `Pulsar.Server` against the V1 wire types in `Pulsar.Core` using `DeterministicFixtureProvider` until Phases 4–6 connect live Windows providers. Browser-origin requests (`Origin` header) and non-on-link remote addresses are rejected with `application/problem+json`.

@@ -165,6 +165,12 @@
       },
       "pulsar.core": {
         "type": "Project"
+      },
+      "pulsar.server": {
+        "type": "Project",
+        "dependencies": {
+          "Pulsar.Core": "[1.0.0, )"
+        }
       }
     }
   }

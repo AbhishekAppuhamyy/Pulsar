@@ -40,3 +40,9 @@ Use Release builds, the standard-user reference PC, a named physical handset on 
 | Host footprint | Initial budgets are ≤1% mean host CPU with no phone viewing spectrum, ≤3% with two spectrum clients, and ≤150 MiB private working set after warm-up. Compare the beginning and end of the run for sustained growth. Record measured values and explain any budget revision. |
 
 Include the commit, exact package/tool versions, pass/fail, measured values, reproduction conditions and outstanding limitations with each release run. A missing test device or inaccessible provider is recorded as an unverified case until the applicable gate has evidence.
+
+## Phase 3 automated coverage status
+
+- **Core & Crypto · xUnit (`NetworkRateTests`, `CryptoHelpersTests`)**: Byte-rate edge cases, Base64Url round-trips, 8-hex confirmation code formatting, RFC 1918 private IPv4 detection, on-link subnet prefix enforcement and device-name validation.
+- **Server & Transport · xUnit (`PinnedTransportTests`, `SecureConnectionTests`)**: Real Kestrel loopback TLS 1.2/1.3 startup/shutdown, valid vs invalid certificate pin acceptance/rejection on HTTPS and WSS, single-use/expired/reused/concurrent pairing invitations, `deviceIdInUse` 409 collision handling, 60s pending claim expiry and penalty-free 202 polling, authenticated SignalR `Subscribe` and `ControlMedia` (with idempotent deduplication, `conflict`, `invalidRequest` and `sessionChanged`), unauthenticated/browser-origin/oversized-body rejection, auth and command rate limiting (429 with `Retry-After` and `rateLimited`), live revocation closing open streams in under 1 s and surviving restart, idle session expiry sweep, two independent phones pairing, host identity reset and restart grant recovery.
+- **Deferred physical-device gates**: Native Android certificate pinning, IP SAN validation on handset, Android Keystore persistence, camera QR scan and physical private-LAN latency/revocation tests remain unverified until Phase 8.
