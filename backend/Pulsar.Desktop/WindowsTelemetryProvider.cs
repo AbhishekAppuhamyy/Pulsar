@@ -7,6 +7,7 @@ public sealed class WindowsTelemetryProvider : IPulsarDataProvider, IAsyncDispos
     private readonly Lock _gate = new();
     private readonly WindowsHardwareMonitor _monitor;
     private readonly WindowsMediaProvider _mediaProvider;
+    private readonly WindowsAudioCaptureProvider _audioProvider;
     private readonly TimeProvider _timeProvider;
 
     private long _metricsSeq;
@@ -17,6 +18,8 @@ public sealed class WindowsTelemetryProvider : IPulsarDataProvider, IAsyncDispos
     private StreamEnvelope<SpectrumFrameData> _latestSpectrum;
     private HardwareTelemetrySample? _latestHardwareSample;
     private MediaStateSnapshot _latestMediaState;
+    private bool _hasSignalRSpectrumSubscribers;
+    private int _diagnosticAudioSubscribers;
     private CancellationTokenSource? _cts;
     private Task? _metricsLoopTask;
 
@@ -25,20 +28,21 @@ public sealed class WindowsTelemetryProvider : IPulsarDataProvider, IAsyncDispos
         _timeProvider = timeProvider ?? TimeProvider.System;
         _monitor = new WindowsHardwareMonitor(_timeProvider);
         _mediaProvider = new WindowsMediaProvider(_timeProvider);
+        _audioProvider = new WindowsAudioCaptureProvider(_timeProvider);
         Epoch = Guid.NewGuid().ToString("D");
         ComputerName = Environment.MachineName;
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
         _latestMediaState = _mediaProvider.Latest;
         _latestMedia = new StreamEnvelope<MediaData>(Epoch, ++_mediaSeq, now, _latestMediaState.Media);
-        // Phase 6 will implement real WASAPI FFT; never emit simulated spectrum in live mode.
         _latestSpectrum = new StreamEnvelope<SpectrumFrameData>(
             Epoch,
             ++_spectrumSeq,
             now,
-            new SpectrumFrameData(SpectrumState.Unavailable, new int[ProtocolConstants.SpectrumBandCount]));
+            AudioSpectrumProcessor.CreateUnavailableFrame());
 
         _mediaProvider.MediaStateChanged += OnMediaStateChanged;
+        _audioProvider.FrameProduced += OnAudioFrameProduced;
 
         // Capture initial hardware sample so snapshot is immediately populated.
         PublishHardwareSample();
@@ -47,6 +51,7 @@ public sealed class WindowsTelemetryProvider : IPulsarDataProvider, IAsyncDispos
     public string Epoch { get; }
     public string ComputerName { get; }
     public bool IsNvmlAvailable => _monitor.IsNvmlAvailable;
+    public AudioEndpointStatus GetAudioStatus() => _audioProvider.GetStatus();
 
     public StreamEnvelope<MetricsData>? LatestMetrics
     {
@@ -110,7 +115,11 @@ public sealed class WindowsTelemetryProvider : IPulsarDataProvider, IAsyncDispos
             _cts = null;
             metricsTask = _metricsLoopTask;
             _metricsLoopTask = null;
+            _hasSignalRSpectrumSubscribers = false;
+            _diagnosticAudioSubscribers = 0;
         }
+
+        _audioProvider.SetInterest(false);
 
         if (cts is not null)
         {
@@ -154,22 +163,39 @@ public sealed class WindowsTelemetryProvider : IPulsarDataProvider, IAsyncDispos
 
     public void SetSpectrumInterest(bool hasSubscribers)
     {
-        if (!hasSubscribers)
-            return;
-
-        // Emit explicit unavailable zero frame on subscription until Phase 6 WASAPI FFT is implemented.
-        StreamEnvelope<SpectrumFrameData> unavailableFrame;
+        bool anyInterest;
         lock (_gate)
         {
-            unavailableFrame = new StreamEnvelope<SpectrumFrameData>(
-                Epoch,
-                ++_spectrumSeq,
-                _timeProvider.GetUtcNow(),
-                new SpectrumFrameData(SpectrumState.Unavailable, new int[ProtocolConstants.SpectrumBandCount]));
-            _latestSpectrum = unavailableFrame;
+            _hasSignalRSpectrumSubscribers = hasSubscribers;
+            anyInterest = _hasSignalRSpectrumSubscribers || _diagnosticAudioSubscribers > 0;
         }
 
-        SpectrumPublished?.Invoke(unavailableFrame);
+        _audioProvider.SetInterest(anyInterest);
+    }
+
+    public void AddDiagnosticAudioSubscriber()
+    {
+        bool anyInterest;
+        lock (_gate)
+        {
+            _diagnosticAudioSubscribers++;
+            anyInterest = _hasSignalRSpectrumSubscribers || _diagnosticAudioSubscribers > 0;
+        }
+
+        _audioProvider.SetInterest(anyInterest);
+    }
+
+    public void RemoveDiagnosticAudioSubscriber()
+    {
+        bool anyInterest;
+        lock (_gate)
+        {
+            if (_diagnosticAudioSubscribers > 0)
+                _diagnosticAudioSubscribers--;
+            anyInterest = _hasSignalRSpectrumSubscribers || _diagnosticAudioSubscribers > 0;
+        }
+
+        _audioProvider.SetInterest(anyInterest);
     }
 
     public Task<string> ExecuteMediaCommandAsync(ControlMediaRequest request, CancellationToken cancellationToken)
@@ -209,6 +235,19 @@ public sealed class WindowsTelemetryProvider : IPulsarDataProvider, IAsyncDispos
         MediaStateUpdated?.Invoke(state);
     }
 
+    private void OnAudioFrameProduced(SpectrumFrameData data)
+    {
+        StreamEnvelope<SpectrumFrameData> envelope;
+        lock (_gate)
+        {
+            long seq = ++_spectrumSeq;
+            envelope = new StreamEnvelope<SpectrumFrameData>(Epoch, seq, _timeProvider.GetUtcNow(), data);
+            _latestSpectrum = envelope;
+        }
+
+        SpectrumPublished?.Invoke(envelope);
+    }
+
     private async Task RunMetricsLoopAsync(CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -227,7 +266,9 @@ public sealed class WindowsTelemetryProvider : IPulsarDataProvider, IAsyncDispos
     public async ValueTask DisposeAsync()
     {
         _mediaProvider.MediaStateChanged -= OnMediaStateChanged;
+        _audioProvider.FrameProduced -= OnAudioFrameProduced;
         await StopAsync().ConfigureAwait(false);
+        await _audioProvider.DisposeAsync().ConfigureAwait(false);
         await _mediaProvider.DisposeAsync().ConfigureAwait(false);
         _monitor.Dispose();
     }

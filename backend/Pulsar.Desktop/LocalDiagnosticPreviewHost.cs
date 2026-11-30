@@ -1,6 +1,8 @@
 using System.IO;
 using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -214,6 +216,48 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
                 new ControlMediaResult(request.RequestId, status),
                 PulsarJson.Options,
                 context.RequestAborted).ConfigureAwait(false);
+        });
+
+        // Bounded latest-frame 25 Hz SSE audio stream for the loopback live preview (token-protected).
+        app.MapGet("/api/diagnostic/audio", async context =>
+        {
+            context.Response.Headers.ContentType = "text/event-stream; charset=utf-8";
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.Connection = "keep-alive";
+
+            var channel = Channel.CreateBounded<StreamEnvelope<SpectrumFrameData>>(new BoundedChannelOptions(1)
+            {
+                FullMode = BoundedChannelFullMode.DropOldest,
+                SingleReader = true,
+                SingleWriter = false
+            });
+
+            void OnFrame(StreamEnvelope<SpectrumFrameData> frame) => channel.Writer.TryWrite(frame);
+
+            _telemetry.SpectrumPublished += OnFrame;
+            _telemetry.AddDiagnosticAudioSubscriber();
+            try
+            {
+                // Push latest frame immediately so UI initializes without waiting.
+                channel.Writer.TryWrite(_telemetry.LatestSpectrum);
+
+                await foreach (StreamEnvelope<SpectrumFrameData> frame in channel.Reader.ReadAllAsync(context.RequestAborted).ConfigureAwait(false))
+                {
+                    string json = JsonSerializer.Serialize(frame, PulsarJson.Options);
+                    byte[] payloadBytes = Encoding.UTF8.GetBytes($"data: {json}\n\n");
+                    await context.Response.Body.WriteAsync(payloadBytes, context.RequestAborted).ConfigureAwait(false);
+                    await context.Response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                _telemetry.SpectrumPublished -= OnFrame;
+                _telemetry.RemoveDiagnosticAudioSubscriber();
+                channel.Writer.TryComplete();
+            }
         });
 
         app.MapPost("/api/diagnostic/gpu", async context =>

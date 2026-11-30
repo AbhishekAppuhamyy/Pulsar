@@ -33,6 +33,15 @@ internal static class Program
             return 0;
         }
 
+        if (args is ["--audio-check", var audioSecArg, var audioOutput]
+            && int.TryParse(audioSecArg, out int audioSeconds)
+            && audioSeconds is >= 1 and <= 30)
+        {
+            string report = Task.Run(() => RunAudioCheckAsync(audioSeconds)).GetAwaiter().GetResult();
+            File.WriteAllText(audioOutput, report, Encoding.UTF8);
+            return 0;
+        }
+
         if (args is ["--media-check", var mediaOutput])
         {
             string report = Task.Run(RunMediaCheckAsync).GetAwaiter().GetResult();
@@ -71,6 +80,55 @@ internal static class Program
         {
             telemetryProvider.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
+    }
+
+    private static async Task<string> RunAudioCheckAsync(int seconds)
+    {
+        var sb = new StringBuilder();
+        using Process proc = Process.GetCurrentProcess();
+        TimeSpan cpuStart = proc.TotalProcessorTime;
+        var sw = Stopwatch.StartNew();
+
+        await using var provider = new WindowsTelemetryProvider();
+        int framesReceived = 0;
+        int activeFrames = 0;
+        int maxBandSeen = 0;
+        StreamEnvelope<SpectrumFrameData>? lastEnvelope = null;
+
+        provider.SpectrumPublished += env =>
+        {
+            Interlocked.Increment(ref framesReceived);
+            if (env.Data.State == SpectrumState.Active)
+                Interlocked.Increment(ref activeFrames);
+            foreach (int b in env.Data.Bands)
+            {
+                if (b > maxBandSeen) maxBandSeen = b;
+            }
+
+            lastEnvelope = env;
+        };
+
+        provider.AddDiagnosticAudioSubscriber();
+        await Task.Delay(TimeSpan.FromSeconds(seconds)).ConfigureAwait(false);
+        AudioEndpointStatus status = provider.GetAudioStatus();
+        provider.RemoveDiagnosticAudioSubscriber();
+
+        proc.Refresh();
+        double elapsedSec = sw.Elapsed.TotalSeconds;
+        double cpuDeltaSec = (proc.TotalProcessorTime - cpuStart).TotalSeconds;
+        double meanHostCpuPct = elapsedSec > 0 ? (cpuDeltaSec / (elapsedSec * Environment.ProcessorCount)) * 100.0 : 0.0;
+        double privateMb = proc.PrivateMemorySize64 / (1024.0 * 1024.0);
+        double workingSetMb = proc.WorkingSet64 / (1024.0 * 1024.0);
+
+        sb.AppendLine($"Endpoint: {status.EndpointName ?? "Unavailable"}");
+        sb.AppendLine($"Format: {status.FormatDescription ?? "Unavailable"} ({status.SampleRate} Hz, {status.Channels} ch)");
+        sb.AppendLine($"IsCapturing: {status.IsCapturing}");
+        sb.AppendLine($"CallbacksReceived: {status.CallbacksReceived}");
+        sb.AppendLine($"FramesIn{seconds}s: {framesReceived} ({framesReceived / Math.Max(0.1, elapsedSec):F1} Hz) | ActiveFrames: {activeFrames} | MaxBand: {maxBandSeen}");
+        if (lastEnvelope is not null)
+            sb.AppendLine($"LatestSpectrumEnvelope: {JsonSerializer.Serialize(lastEnvelope, PulsarJson.Options)}");
+        sb.AppendLine($"ResourceFootprint: MeanHostCpu={meanHostCpuPct:F2}% PrivateMem={privateMb:F1} MiB WorkingSet={workingSetMb:F1} MiB");
+        return sb.ToString();
     }
 
     private static async Task<string> RunMediaCheckAsync()

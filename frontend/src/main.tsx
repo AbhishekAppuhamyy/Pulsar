@@ -391,6 +391,7 @@ function App() {
               isLive
                 ? {
                     connected: liveConnected,
+                    token: liveToken,
                     media: liveMedia,
                     anchoredAt: liveMediaAnchoredAt,
                     onControl: (action) => void controlLiveMedia(action),

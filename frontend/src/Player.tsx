@@ -1,19 +1,33 @@
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Disc3, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { StereoMeters } from './StereoMeters'
 import { musicStyles, themeTokens, type Appearance } from './themes'
 import { Analyzer } from './Analyzer'
-import type { SubscribeSpectrum } from './spectrum'
+import type { SpectrumFrame, SubscribeSpectrum } from './spectrum'
 import { fixtureBands, tracks, type Scenario } from './transport/fixtures'
-import type { MediaControlAction, MediaData } from './transport/protocol'
+import {
+  isValidSpectrumPayload,
+  PREVIEW_TOKEN_HEADER,
+  type LiveSpectrumPayload,
+  type MediaControlAction,
+  type MediaData,
+  type StereoMeterData,
+  type StreamEnvelope,
+} from './transport/protocol'
 
 const formatTime = (seconds: number) =>
   Math.floor(seconds / 60) +
   ':' +
   String(Math.floor(seconds % 60)).padStart(2, '0')
 
+const UNAVAILABLE_FRAME: SpectrumFrame = {
+  state: 'unavailable',
+  bands: Array(24).fill(0),
+}
+
 export interface LiveMediaState {
   connected: boolean
+  token: string | null
   media: MediaData | null
   anchoredAt: number
   onControl: (action: MediaControlAction) => void
@@ -57,10 +71,23 @@ export const Player = memo(function Player({
   }))
   const [now, setNow] = useState(() => performance.now())
 
+  // Live audio stream state (kept in refs so 25 Hz frames never trigger React re-renders).
+  const spectrumListenerRef = useRef<((frame: SpectrumFrame) => void) | null>(
+    null,
+  )
+  const latestLiveFrameRef = useRef<SpectrumFrame>(UNAVAILABLE_FRAME)
+  const liveStereoRef = useRef<StereoMeterData | null>(null)
+  const [liveAudioUnavailable, setLiveAudioUnavailable] = useState(true)
+  const [liveStereoLayout, setLiveStereoLayout] = useState<
+    'stereo' | 'mono' | 'unsupported'
+  >('unsupported')
+
   const liveData = liveMedia?.media ?? null
+  const liveConnected = liveMedia?.connected ?? false
+  const liveToken = liveMedia?.token ?? null
   const livePlaying =
     isLive &&
-    liveMedia.connected &&
+    liveConnected &&
     liveData?.availability === 'available' &&
     liveData.playback === 'playing'
 
@@ -85,15 +112,104 @@ export const Player = memo(function Player({
     fixtureNoSession,
   ])
 
+  // Single persistent 25 Hz WASAPI SSE stream for live mode while Now Playing is visible.
+  // Independent of appearance.music so theme switching never restarts capture.
+  useEffect(() => {
+    if (!isLive || !active || !liveToken || !liveConnected) {
+      latestLiveFrameRef.current = UNAVAILABLE_FRAME
+      liveStereoRef.current = null
+      spectrumListenerRef.current?.(UNAVAILABLE_FRAME)
+      setLiveAudioUnavailable(true)
+      setLiveStereoLayout('unsupported')
+      return
+    }
+
+    const controller = new AbortController()
+    let cancelled = false
+
+    async function streamAudio() {
+      try {
+        const response = await fetch('/api/diagnostic/audio', {
+          cache: 'no-store',
+          headers: { [PREVIEW_TOKEN_HEADER]: liveToken! },
+          signal: controller.signal,
+        })
+        if (!response.ok || !response.body) {
+          throw new Error(`HTTP ${response.status}`)
+        }
+
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+
+        while (!cancelled) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+
+          let boundary = buffer.indexOf('\n\n')
+          while (boundary >= 0) {
+            const chunk = buffer.slice(0, boundary)
+            buffer = buffer.slice(boundary + 2)
+            boundary = buffer.indexOf('\n\n')
+
+            for (const line of chunk.split('\n')) {
+              if (!line.startsWith('data: ')) continue
+              try {
+                const envelope = JSON.parse(
+                  line.slice(6),
+                ) as StreamEnvelope<LiveSpectrumPayload>
+                if (!isValidSpectrumPayload(envelope?.data)) continue
+
+                const data = envelope.data
+                const frame: SpectrumFrame = {
+                  state: data.state,
+                  bands: data.bands,
+                }
+                latestLiveFrameRef.current = frame
+                liveStereoRef.current = data.stereo ?? null
+                spectrumListenerRef.current?.(frame)
+
+                const isUnavail = data.state === 'unavailable'
+                setLiveAudioUnavailable((prev) =>
+                  prev === isUnavail ? prev : isUnavail,
+                )
+                const layout = data.stereo?.channelLayout ?? 'unsupported'
+                setLiveStereoLayout((prev) => (prev === layout ? prev : layout))
+              } catch {
+                /* Ignore malformed SSE chunk. */
+              }
+            }
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          latestLiveFrameRef.current = UNAVAILABLE_FRAME
+          liveStereoRef.current = null
+          spectrumListenerRef.current?.(UNAVAILABLE_FRAME)
+          setLiveAudioUnavailable(true)
+          setLiveStereoLayout('unsupported')
+        }
+      }
+    }
+
+    void streamAudio()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [isLive, active, liveToken, liveConnected])
+
   const subscribe = useCallback<SubscribeSpectrum>(
     (receive) => {
-      // Phase 6 will implement real WASAPI audio FFT; never show simulated spectrum in live mode.
       if (isLive) {
-        receive({
-          state: 'unavailable',
-          bands: Array(24).fill(0),
-        })
-        return () => {}
+        spectrumListenerRef.current = receive
+        receive(latestLiveFrameRef.current)
+        return () => {
+          if (spectrumListenerRef.current === receive) {
+            spectrumListenerRef.current = null
+          }
+        }
       }
 
       const unavailable = scenario === 'noAudio' || scenario === 'disconnected'
@@ -238,8 +354,12 @@ export const Player = memo(function Player({
           reduced={reduced}
           audible={!isLive && (clock.playing || fixtureNoSession)}
           unavailable={
-            isLive || scenario === 'noAudio' || scenario === 'disconnected'
+            isLive
+              ? !liveConnected || liveAudioUnavailable
+              : scenario === 'noAudio' || scenario === 'disconnected'
           }
+          liveStereoRef={isLive ? liveStereoRef : undefined}
+          liveLayout={isLive ? liveStereoLayout : undefined}
         />
       ) : (
         <Analyzer
@@ -275,7 +395,7 @@ export const Player = memo(function Player({
       <div className="receiver-rail">
         <div className="output">
           <i />
-          {isLive ? 'Audio visualizer pending Phase 6' : 'PC audio output'}
+          {isLive ? 'PC audio output (WASAPI loopback)' : 'PC audio output'}
         </div>
         <div className="controls">
           <button

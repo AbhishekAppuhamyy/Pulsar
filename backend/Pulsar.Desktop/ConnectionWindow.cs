@@ -83,7 +83,7 @@ public sealed class ConnectionWindow : Window
         _telemetry = telemetry;
         _previewHost = new LocalDiagnosticPreviewHost(telemetry);
 
-        Title = "Pulsar · Desktop Connection, Telemetry & Media Manager (Phase 5)";
+        Title = "Pulsar · Desktop Connection, Telemetry, Media & Audio Manager (Phase 6)";
         Width = 840;
         Height = 700;
         MinWidth = 720;
@@ -575,6 +575,11 @@ public sealed class ConnectionWindow : Window
             ? $"{media.SourceApp ?? "Unknown"} · {media.Title ?? "No title"} — {media.Artist ?? "Unknown artist"} ({media.Playback})"
             : media.Availability;
 
+        AudioEndpointStatus audio = _telemetry.GetAudioStatus();
+        string audioLine = audio.IsCapturing
+            ? $"Capturing ({audio.EndpointName ?? "Default"} · {audio.SampleRate} Hz · {audio.Channels} ch)"
+            : "Idle (starts automatically when a Now Playing subscriber connects)";
+
         _telemetrySummaryText.Text =
             $"Computer:   {_telemetry.ComputerName} (NVML fallback: {(_telemetry.IsNvmlAvailable ? "Available" : "Unavailable")})\n" +
             $"CPU:        {(m.Cpu.UsagePct.HasValue ? $"{m.Cpu.UsagePct.Value:F1}%" : "N/A")} · Temp: {cpuTemp} [{sample.CpuTemperatureSource}]\n" +
@@ -582,6 +587,7 @@ public sealed class ConnectionWindow : Window
             $"RAM:        {ramPct} ({ramUsed} used / {ramAvail} available / {ramTotal} total)\n" +
             $"Network:    {m.Network.AdapterName ?? "Unavailable"} · Down: {FormatRate(m.Network.RxBytesPerSec)} · Up: {FormatRate(m.Network.TxBytesPerSec)}\n" +
             $"Media:      {mediaLine}\n" +
+            $"Audio:      {audioLine}\n" +
             $"SampledAt:  {sample.SampledAt.ToLocalTime():HH:mm:ss}";
 
         StreamEnvelope<MetricsData>? envelope = _telemetry.LatestMetrics;

@@ -44,7 +44,21 @@ public sealed record MediaData(
     bool CanNext,
     string? Album = null);
 
-public sealed record SpectrumFrameData(string State, int[] Bands);
+public sealed record StereoMeterData(
+    string ChannelLayout,
+    double? LeftRmsDbfs,
+    double? RightRmsDbfs,
+    double? LeftPeakDbfs,
+    double? RightPeakDbfs,
+    double LeftLevel,
+    double RightLevel,
+    int IntegrationWindowMs,
+    double SilenceFloorDbfs);
+
+public sealed record SpectrumFrameData(
+    string State,
+    int[] Bands,
+    StereoMeterData? Stereo = null);
 
 public sealed record SubscribeRequest(bool Spectrum);
 

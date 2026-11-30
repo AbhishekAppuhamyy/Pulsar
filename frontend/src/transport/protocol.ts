@@ -44,6 +44,45 @@ export interface MediaData {
 
 export type MediaControlAction = 'previous' | 'play' | 'pause' | 'next'
 
+export interface StereoMeterData {
+  channelLayout: 'stereo' | 'mono' | 'unsupported'
+  leftRmsDbfs: number | null
+  rightRmsDbfs: number | null
+  leftPeakDbfs: number | null
+  rightPeakDbfs: number | null
+  leftLevel: number
+  rightLevel: number
+  integrationWindowMs: number
+  silenceFloorDbfs: number
+}
+
+export interface LiveSpectrumPayload {
+  state: 'active' | 'silence' | 'unavailable'
+  bands: number[]
+  stereo?: StereoMeterData | null
+}
+
+export function isValidSpectrumPayload(
+  value: unknown,
+): value is LiveSpectrumPayload {
+  if (!value || typeof value !== 'object') return false
+  const obj = value as Record<string, unknown>
+  if (
+    obj.state !== 'active' &&
+    obj.state !== 'silence' &&
+    obj.state !== 'unavailable'
+  ) {
+    return false
+  }
+  if (!Array.isArray(obj.bands) || obj.bands.length !== 24) return false
+  for (const b of obj.bands) {
+    if (typeof b !== 'number' || !Number.isFinite(b) || b < 0 || b > 255) {
+      return false
+    }
+  }
+  return true
+}
+
 export interface MediaSessionOption {
   sessionId: string
   sourceAppId: string

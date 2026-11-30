@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
+import type { StereoMeterData } from './transport/protocol'
 
 // Independent scripted fixture envelopes; neither channel consumes spectrum bands.
 function fixtureStereo(seconds: number) {
@@ -13,24 +14,47 @@ export function StereoMeters({
   reduced,
   audible,
   unavailable,
+  liveStereoRef,
+  liveLayout,
 }: {
   active: boolean
   reduced: boolean
   audible: boolean
   unavailable: boolean
+  liveStereoRef?: RefObject<StereoMeterData | null>
+  liveLayout?: 'stereo' | 'mono' | 'unsupported'
 }) {
+  const isLive = liveStereoRef !== undefined
   const needles = useRef<(SVGLineElement | null)[]>([])
   const levels = useRef([0, 0])
+
   useEffect(() => {
     if (!active) return
     let frame = 0,
       timer = 0,
       last = performance.now()
+
     function draw(now: number) {
-      const targets =
-        audible && !unavailable ? fixtureStereo(now / 1000) : [0, 0]
+      let targets: [number, number]
+      if (unavailable) {
+        targets = [0, 0]
+      } else if (isLive) {
+        const s = liveStereoRef.current
+        if (!s || s.channelLayout === 'unsupported') {
+          targets = [0, 0]
+        } else {
+          targets = [
+            Math.max(0, Math.min(1, s.leftLevel)),
+            Math.max(0, Math.min(1, s.rightLevel)),
+          ]
+        }
+      } else {
+        const pair = audible ? fixtureStereo(now / 1000) : [0, 0]
+        targets = [pair[0], pair[1]]
+      }
+
       const blend =
-        reduced || unavailable ? 1 : 1 - Math.exp(-(now - last) / 95)
+        reduced || unavailable ? 1 : 1 - Math.exp(-(now - last) / 85)
       last = now
       for (let i = 0; i < 2; i++) {
         let v = levels.current[i] + (targets[i] - levels.current[i]) * blend
@@ -41,30 +65,46 @@ export function StereoMeters({
           `rotate(${-48 + v * 96} 80 92)`,
         )
       }
-      if (!unavailable && (audible || levels.current.some((v) => v > 0))) {
+
+      const keepRunning = isLive
+        ? !unavailable
+        : !unavailable && (audible || levels.current.some((v) => v > 0))
+      if (keepRunning) {
         if (reduced)
           timer = window.setTimeout(() => draw(performance.now()), 200)
         else frame = requestAnimationFrame(draw)
       }
     }
+
     draw(last)
     return () => {
       cancelAnimationFrame(frame)
       clearTimeout(timer)
     }
-  }, [active, reduced, audible, unavailable])
+  }, [active, reduced, audible, unavailable, isLive, liveStereoRef])
+
+  const statusLabel = unavailable
+    ? 'Audio output unavailable'
+    : isLive
+      ? liveLayout === 'mono'
+        ? 'PC output · Mono dBFS RMS'
+        : liveLayout === 'unsupported'
+          ? 'Audio output unavailable'
+          : 'PC output · L/R dBFS RMS'
+      : 'Simulated stereo levels'
+
   return (
     <article className="instrument analyzer stereo-meters">
       <div className="scope-title">
         <h2>Stereo level</h2>
-        <small>L / R</small>
+        <small>{isLive ? 'dBFS' : 'L / R'}</small>
       </div>
       <div className="meter-pair">
         {['L', 'R'].map((channel, i) => (
           <svg
             viewBox="0 0 160 99"
             role="img"
-            aria-label={'Simulated ' + channel + ' level'}
+            aria-label={(isLive ? 'PC output ' : 'Simulated ') + channel + ' level'}
             key={channel}
           >
             <path d="M24 42 Q80 -7 136 42" className="vu-scale" />
@@ -82,7 +122,7 @@ export function StereoMeters({
               {channel}
             </text>
             <text className="vu-unit" x="80" y="69">
-              VU
+              {isLive ? 'dBFS' : 'VU'}
             </text>
             <line
               ref={(el) => {
@@ -98,9 +138,7 @@ export function StereoMeters({
           </svg>
         ))}
       </div>
-      <small role="status">
-        {unavailable ? 'Audio output unavailable' : 'Simulated stereo levels'}
-      </small>
+      <small role="status">{statusLabel}</small>
     </article>
   )
 }

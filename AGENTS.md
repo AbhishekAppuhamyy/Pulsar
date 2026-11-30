@@ -1,6 +1,6 @@
 # Working on Pulsar
 
-Pulsar pairs a Windows monitor and media controller with a local Android dashboard. Phases 1, 2, 2.1, 2.2 (fixture UI and multi-style theme engine), Phase 3 (desktop-side secure connection infrastructure), Phase 4 / 4.1 (real Windows hardware telemetry and read-only ASUS ATKACPI CPU temperature fallback) and Phase 5 (Windows GSMTC media integration) are implemented. Android Studio and SDK upgrades remain deferred until Phase 8. Keep the browser entry point fixture-only. Phase 6 (real audio visualization / WASAPI FFT) requires separate approval.
+Pulsar pairs a Windows monitor and media controller with a local Android dashboard. Phases 1, 2, 2.1, 2.2 (fixture UI and multi-style theme engine), Phase 3 (desktop-side secure connection infrastructure), Phase 4 / 4.1 (real Windows hardware telemetry and read-only ASUS ATKACPI CPU temperature fallback), Phase 5 (Windows GSMTC media integration) and Phase 6 (real WASAPI loopback FFT and independent stereo dBFS meters) are implemented. Android Studio and SDK upgrades remain deferred until Phase 8. Keep the browser entry point fixture-only. Phase 7 (Windows desktop finalization and packaging) requires separate approval.
 
 ## Repository conventions
 
