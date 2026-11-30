@@ -11,15 +11,16 @@ From the repository root in PowerShell:
 
 ```powershell
 npm.cmd --prefix frontend ci
-npm.cmd --prefix frontend run preview -- --host 127.0.0.1 --port 4173 --strictPort
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+dotnet run --project backend/Pulsar.Desktop -c Release -- --live-preview
 ```
 
-Open the loopback fixture preview at `http://127.0.0.1:4173/`. In another terminal, run the desktop connection manager and full verification script:
+This builds the dashboard and opens it with real Windows telemetry. For the WPF Connection Manager, omit `-- --live-preview`. Its Live Telemetry tab has an **Open Live Graphical Preview (Loopback)** button.
+
+To compare the same build with fixture data, run this in a second PowerShell terminal and open `http://127.0.0.1:4173/`:
 
 ```powershell
-$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-dotnet run --project backend/Pulsar.Desktop -c Release
-.\scripts\verify.ps1
+npm.cmd --prefix frontend run preview -- --host 127.0.0.1 --port 4173 --strictPort
 ```
 
 See [Phase 1 results](docs/PHASE1.md), [Phase 2.2 theme engine](docs/PHASE2.2.md) and [Phase 3 secure connection report](docs/PHASE3.md) for implementation details, verification results and deferred Android handset gates.

@@ -4,7 +4,46 @@ The Windows dashboard is ready for owner visual review. The reference comparison
 
 [Live CPU needle recording](phase6.8/live-cpu.webm) · [Live Winamp recording](phase6.8/live-winamp.webm) · [Live Performance](phase6.8/live-defi.png) · [Live Now Playing](phase6.8/live-winamp.png) · [Live stereo meters](phase6.8/live-stereo.png)
 
-## What reproduced
+## Phase 6.8.1 — graphical preview parity
+
+**Open the live dashboard.** From the repository root, install dependencies on first setup, then launch the graphical preview. Stop any running Vite dev server before reinstalling dependencies on Windows because it can hold a native module open.
+
+```powershell
+npm.cmd --prefix frontend ci
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+dotnet run --project backend/Pulsar.Desktop -c Release -- --live-preview
+```
+
+The browser opens with a session token and shows **Live** in the header. The desktop manager opens the same dashboard from **Live Telemetry → Open Live Graphical Preview (Loopback)**. The Live Telemetry tab itself is a native WPF sensor readout. For a fixture comparison, run this in a second terminal and open the printed loopback URL.
+
+```powershell
+npm.cmd --prefix frontend run preview -- --port 4173 --strictPort
+```
+
+**Diagnosis.** Before editing, the fixture dev server loaded `/src/main.tsx`. Both running diagnostic hosts loaded `index-eZp6tRLc.js`. A production rebuild reproduced that JS filename and `index-CClIyTFc.css`. The checkout already had one React entry point, shell, settings dialog, theme registry and set of instruments. The previous launch instructions directed the owner to the native WPF tab. We could not reproduce an older graphical bundle on the existing hosts. Appearance preferences are origin-specific, so select the same presets and reduced-motion setting when comparing ports.
+
+**Build defect and fix.** Desktop previously searched ancestors of its working directory for `frontend/dist/index.html`. Its build never ran Vite, and the host sent HTML without an explicit cache policy. That allowed an unrelated or stale build to be served. Desktop now type-checks and builds the frontend during every regular build and records that checkout's absolute dist path in assembly metadata. Both previews serve the same Vite output directly. Vite clears its output and emits content-hashed assets. The live host sends `no-store` for HTML and immutable caching for generated assets. Reload the live tab after a standalone frontend rebuild. Moving the checkout requires rebuilding Desktop.
+
+**Verification on the reference PC.** The two HTTP origins returned byte-identical HTML, JavaScript and CSS. Both settings dialogs exposed seven performance presets and five music presets. At 915 × 412, the screenshots show matching gauge geometry, navigation, history panels, controls and spectrum layout. Live history fills as samples arrive.
+
+| Screen | Fixture | Live |
+| --- | --- | --- |
+| Defi Blue & White | [Fixture performance](phase6.8/681-fixture-performance.png) | [Windows performance](phase6.8/681-live-performance.png) |
+| Winamp Classic | [Fixture music](phase6.8/681-fixture-music.png) | [Windows music](phase6.8/681-live-music.png) |
+
+The live dashboard showed CPU and GPU utilization and temperatures, memory, network throughput, Chrome media metadata and playback progress. All 100 sampled WASAPI frames were active and carried unequal stereo levels. The UI received `applied` for Play, Pause, Next and Previous. Play and Pause changed playback status, Next changed the title, and Previous could retain it. Connection loss cleared the displayed CPU reading and reconnection restored it. A diagnostic request without the token returned 401.
+
+Source inspection confirmed 240 ms CPU/GPU smoothing and 250 ms RAM smoothing, 75/200 ms spectrum attack/release, 220 ms peak hold and 70/300 ms stereo attack/release. Both adapters feed targets to the existing engine. Three-second samples on each screen in each mode had 6.1 ms median and 6.2 ms p95 browser frame intervals. The longest fixture performance interval was 60.6 ms. Physical presentation still needs owner review.
+
+The complete `scripts/verify.ps1` passed with zero build warnings, 81 backend tests and 27 frontend tests. The normal Release executable was running, so verification used separate output. To reopen this exact build from the repository root:
+
+```powershell
+& '.\.local\phase681-build\bin\Pulsar.Desktop\release\Pulsar.Desktop.exe' --live-preview
+```
+
+**Acceptance remains pending until the owner verifies the live UI.**
+
+## What reproduced in the earlier Phase 6.8 recovery
 
 The starting point was the owner's uncommitted Phase 6.8 Canvas rebuild, on top of `915b245`. Read-only history confirmed `7ce3003`, `1295cdf` and `8ad013d`. The earlier rebuild had already replaced the SVG performance cluster, analyzer, stereo meters, player, theme styles and animation libraries. Its predecessor is backed up under `.local/frontend-backup-pre68/`. A second backup, `.local/recovery-20261201-025521/`, preserves the incoming uncommitted source, packages, report and screenshots.
 
@@ -75,7 +114,7 @@ Hardware display presentation, sustained playback resource use, Android WebView 
 
 [Defi portrait](phase6.8/perf-defi-portrait.png) · [Winamp portrait](phase6.8/music-winamp-portrait.png)
 
-## Owner review
+## Earlier recovery launch
 
 From the repository root, the normal live launch is
 

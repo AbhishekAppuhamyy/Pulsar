@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.IO;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -59,20 +60,10 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
 
     public static string? LocateFrontendDistDirectory()
     {
-        string[] roots = [Directory.GetCurrentDirectory(), AppContext.BaseDirectory];
-        foreach (string start in roots)
-        {
-            DirectoryInfo? dir = new(start);
-            for (int depth = 0; depth < 8 && dir is not null; depth++)
-            {
-                string candidate = Path.Combine(dir.FullName, "frontend", "dist");
-                if (File.Exists(Path.Combine(candidate, "index.html")))
-                    return candidate;
-                dir = dir.Parent;
-            }
-        }
-
-        return null;
+        string? dist = typeof(LocalDiagnosticPreviewHost).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "DiagnosticFrontendDist").Value;
+        return dist is not null && File.Exists(Path.Combine(dist, "index.html")) ? dist : null;
     }
 
     public async Task<string> StartAsync(int preferredPort = DefaultPort, CancellationToken cancellationToken = default)
@@ -314,7 +305,16 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
 
         var fileProvider = new PhysicalFileProvider(distDir);
         app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fileProvider });
-        app.UseStaticFiles(new StaticFileOptions { FileProvider = fileProvider });
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = fileProvider,
+            OnPrepareResponse = file =>
+            {
+                file.Context.Response.Headers.CacheControl = file.Context.Request.Path.StartsWithSegments("/assets")
+                    ? "public, max-age=31536000, immutable"
+                    : "no-store";
+            }
+        });
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         return app;
