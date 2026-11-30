@@ -68,7 +68,6 @@ const graduations = [0, 20, 40, 60, 80, 100].map((value) => {
 // Mechanical exponential damping time constants (ms) for Phase 6.7 continuous instrument movement.
 const NEEDLE_SMOOTHING_MS = 220
 const RAM_SMOOTHING_MS = 250
-const SETTLE_EPSILON = 0.005
 
 const Dial = memo(function Dial({
   style,
@@ -104,14 +103,30 @@ const Dial = memo(function Dial({
   // Persistent floating-point animation state (never reset on telemetry or theme updates).
   const displayedRef = useRef<number>(value ?? 0)
   const targetRef = useRef<number | null>(value)
-  const reducedRef = useRef<boolean>(reduced)
   const lastTextRef = useRef<string | null>(null)
-  const rafRef = useRef<number>(0)
-  const lastFrameRef = useRef<number>(0)
 
+  // Update target ref synchronously; the persistent rAF loop picks it up without restarting.
   targetRef.current = value
-  reducedRef.current = reduced
 
+  // Re-sync newly mounted SVG elements (e.g. switching between round and linear styles) to current displayedRef.
+  useEffect(() => {
+    const v = displayedRef.current
+    const isNull = targetRef.current === null
+    const text = isNull ? '—' : String(Math.round(v))
+    if (number.current) {
+      lastTextRef.current = text
+      number.current.textContent = text
+    }
+    if (arc.current) {
+      arc.current.setAttribute('stroke-dashoffset', String(100 - v))
+    }
+    if (pointer.current) {
+      pointer.current.setAttribute('transform', `rotate(${145 + 2.5 * v} 100 97)`)
+    }
+  }, [style])
+
+  // Single persistent display-refresh-rate animation loop while active (!reduced).
+  // Never restarts when telemetry arrives or when theme changes.
   useEffect(() => {
     function paint(v: number, isNull: boolean) {
       displayedRef.current = v
@@ -131,67 +146,53 @@ const Dial = memo(function Dial({
       }
     }
 
-    function step(now: number) {
-      rafRef.current = 0
+    if (reduced) {
       const target = targetRef.current
-      if (reducedRef.current || target === null) {
-        lastFrameRef.current = 0
-        paint(target ?? 0, target === null)
-        return
-      }
-
-      const dt = lastFrameRef.current
-        ? Math.min(100, Math.max(0, now - lastFrameRef.current))
-        : 16.67
-      lastFrameRef.current = now
-
-      const alpha = 1 - Math.exp(-dt / NEEDLE_SMOOTHING_MS)
-      const current = displayedRef.current
-      const next = current + (target - current) * alpha
-
-      if (Math.abs(target - next) < SETTLE_EPSILON) {
-        lastFrameRef.current = 0
-        paint(target, false)
-        return
-      }
-
-      paint(next, false)
-      rafRef.current = requestAnimationFrame(step)
-    }
-
-    // Immediate snap when reduced motion is active or sensor is unavailable.
-    if (reduced || value === null) {
-      if (rafRef.current) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = 0
-      }
-      lastFrameRef.current = 0
-      paint(value ?? 0, value === null)
+      paint(target ?? 0, target === null)
       return
     }
 
-    // Ensure DOM reflects current floating-point state (e.g. right after style switch) without resetting position.
-    paint(displayedRef.current, false)
+    let raf = 0
+    let last = performance.now()
 
-    // Wake persistent rAF loop only if not already running and not yet settled at target.
-    if (
-      !rafRef.current &&
-      Math.abs(value - displayedRef.current) >= SETTLE_EPSILON
-    ) {
-      lastFrameRef.current = 0
-      rafRef.current = requestAnimationFrame(step)
-    }
-  }, [value, reduced, style])
+    function step(now: number) {
+      const dt = Math.min(50, Math.max(0, now - last))
+      last = now
 
-  // Clean shutdown on unmount only (incoming telemetry or theme changes never kill an active loop).
-  useEffect(() => {
-    return () => {
-      if (rafRef.current) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = 0
+      const target = targetRef.current
+      if (target === null) {
+        paint(0, true)
+      } else {
+        const alpha = 1 - Math.exp(-dt / NEEDLE_SMOOTHING_MS)
+        const current = displayedRef.current
+        const next = current + (target - current) * alpha
+        paint(next, false)
       }
+
+      raf = requestAnimationFrame(step)
     }
-  }, [])
+
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [reduced])
+
+  // Under reduced motion (or hidden screen), snap immediately when value changes.
+  useEffect(() => {
+    if (!reduced) return
+    const v = value ?? 0
+    displayedRef.current = v
+    const text = value === null ? '—' : String(Math.round(v))
+    if (number.current) {
+      lastTextRef.current = text
+      number.current.textContent = text
+    }
+    if (arc.current) {
+      arc.current.setAttribute('stroke-dashoffset', String(100 - v))
+    }
+    if (pointer.current) {
+      pointer.current.setAttribute('transform', `rotate(${145 + 2.5 * v} 100 97)`)
+    }
+  }, [value, reduced])
   const name = gpu ? 'GPU' : 'CPU'
   const Icon = gpu ? CircuitBoard : Cpu
   return (
@@ -315,7 +316,6 @@ const Dial = memo(function Dial({
               ref={arc}
               pathLength="100"
               strokeDasharray="100 100"
-              strokeDashoffset="100"
               d={dialPath}
             />
             <path
@@ -407,7 +407,6 @@ const Dial = memo(function Dial({
                 d={path}
                 pathLength="100"
                 strokeDasharray="100 100"
-                strokeDashoffset="100"
                 style={{
                   stroke:
                     style === 'formula' ? 'url(#' + id + '-zones)' : undefined,
@@ -567,6 +566,8 @@ const Scope = memo(function Scope({
   )
 })
 
+const STATIC_RAM_SEGMENTS = Array.from({ length: 40 }, (_, i) => <i key={i} />)
+
 const MemoryBar = memo(function MemoryBar({
   usage,
   used,
@@ -582,82 +583,74 @@ const MemoryBar = memo(function MemoryBar({
   const segmentsRef = useRef<HTMLDivElement>(null)
   const displayedRef = useRef<number>(usage ?? 0)
   const targetRef = useRef<number | null>(usage)
-  const reducedRef = useRef<boolean>(reduced)
-  const lastLitRef = useRef<number>(-1)
-  const rafRef = useRef<number>(0)
-  const lastFrameRef = useRef<number>(0)
 
   targetRef.current = usage
-  reducedRef.current = reduced
 
+  // Persistent display-refresh-rate exponential damping loop (250 ms) for RAM segments.
   useEffect(() => {
     function paint(v: number, isNull: boolean) {
       displayedRef.current = v
-      const lit = isNull ? 0 : Math.round(v * 0.4)
-      if (lit === lastLitRef.current) return
-      lastLitRef.current = lit
       const container = segmentsRef.current
       if (!container) return
       const children = container.children
+      const exact = isNull ? 0 : Math.max(0, Math.min(40, v * 0.4))
+      const full = Math.floor(exact)
+      const frac = exact - full
       for (let i = 0; i < children.length; i++) {
-        children[i].className = i < lit ? 'lit' : ''
+        const el = children[i] as HTMLElement
+        if (i < full) {
+          if (el.className !== 'lit') el.className = 'lit'
+          if (el.style.opacity !== '') el.style.opacity = ''
+        } else if (i === full && frac > 0.04 && !isNull) {
+          if (el.className !== 'lit') el.className = 'lit'
+          el.style.opacity = frac.toFixed(2)
+        } else {
+          if (el.className !== '') el.className = ''
+          if (el.style.opacity !== '') el.style.opacity = ''
+        }
       }
     }
 
-    function step(now: number) {
-      rafRef.current = 0
+    if (reduced) {
       const target = targetRef.current
-      if (reducedRef.current || target === null) {
-        lastFrameRef.current = 0
-        paint(target ?? 0, target === null)
-        return
-      }
-      const dt = lastFrameRef.current
-        ? Math.min(100, Math.max(0, now - lastFrameRef.current))
-        : 16.67
-      lastFrameRef.current = now
-
-      const alpha = 1 - Math.exp(-dt / RAM_SMOOTHING_MS)
-      const current = displayedRef.current
-      const next = current + (target - current) * alpha
-      if (Math.abs(target - next) < SETTLE_EPSILON) {
-        lastFrameRef.current = 0
-        paint(target, false)
-        return
-      }
-      paint(next, false)
-      rafRef.current = requestAnimationFrame(step)
-    }
-
-    if (reduced || usage === null) {
-      if (rafRef.current) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = 0
-      }
-      lastFrameRef.current = 0
-      paint(usage ?? 0, usage === null)
+      paint(target ?? 0, target === null)
       return
     }
 
-    if (
-      !rafRef.current &&
-      Math.abs(usage - displayedRef.current) >= SETTLE_EPSILON
-    ) {
-      lastFrameRef.current = 0
-      rafRef.current = requestAnimationFrame(step)
+    let raf = 0
+    let last = performance.now()
+
+    function step(now: number) {
+      const dt = Math.min(50, Math.max(0, now - last))
+      last = now
+      const target = targetRef.current
+      if (target === null) {
+        paint(0, true)
+      } else {
+        const alpha = 1 - Math.exp(-dt / RAM_SMOOTHING_MS)
+        const current = displayedRef.current
+        const next = current + (target - current) * alpha
+        paint(next, false)
+      }
+      raf = requestAnimationFrame(step)
     }
-  }, [usage, reduced])
+
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [reduced])
 
   useEffect(() => {
-    return () => {
-      if (rafRef.current) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = 0
-      }
+    if (!reduced) return
+    const container = segmentsRef.current
+    if (!container) return
+    const lit = usage === null ? 0 : Math.round(usage * 0.4)
+    const children = container.children
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i] as HTMLElement
+      el.className = i < lit ? 'lit' : ''
+      el.style.opacity = ''
     }
-  }, [])
-
-  const initialLit = pct === null ? 0 : Math.round(pct * 0.4)
+  }, [usage, reduced])
 
   return (
     <article
@@ -672,9 +665,7 @@ const MemoryBar = memo(function MemoryBar({
         <strong>{pct === null ? '—' : pct + '%'}</strong>
       </div>
       <div className="segments" ref={segmentsRef} aria-hidden="true">
-        {Array.from({ length: 40 }, (_, i) => (
-          <i key={i} className={i < initialLit ? 'lit' : ''} />
-        ))}
+        {STATIC_RAM_SEGMENTS}
       </div>
       <div className="capacity-scale" aria-hidden="true">
         <span>0</span>

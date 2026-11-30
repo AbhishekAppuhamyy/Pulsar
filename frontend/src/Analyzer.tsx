@@ -25,17 +25,43 @@ export const Analyzer = memo(function Analyzer({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unavailable, setUnavailable] = useState(false)
-  // Persistent Float32Array animation state (preserved across theme changes).
+
+  // Persistent Float32Array animation state (preserved across incoming frames and theme changes).
   const bankRef = useRef(createSpectrumBank())
   const frameStateRef = useRef<SpectrumFrame['state']>('silence')
   const styleRef = useRef(style)
   const modeRef = useRef(mode)
   const reducedRef = useRef(reduced)
+  const themeDirtyRef = useRef(true)
 
   styleRef.current = style
   modeRef.current = mode
   reducedRef.current = reduced
 
+  // Mark static grid dirty when music style or color mode changes — never restarts rAF or subscription.
+  useEffect(() => {
+    themeDirtyRef.current = true
+  }, [style, mode])
+
+  // Incoming audio subscription (updates Float32Array targets in-place; never restarts animation loop).
+  useEffect(() => {
+    if (!active) return
+    let lastUnavailable: boolean | undefined
+    const stop = subscribe((next) => {
+      frameStateRef.current = next.state
+      setSpectrumTargets(bankRef.current, next)
+      const missing = next.state === 'unavailable'
+      if (missing !== lastUnavailable) {
+        lastUnavailable = missing
+        setUnavailable(missing)
+      }
+    })
+    return stop
+  }, [active, subscribe])
+
+  // Single persistent display-refresh-rate render loop while Now Playing is active.
+  // Runs continuously so dt is always a true single-frame delta (~6.06 ms at 165 Hz, ~16.67 ms at 60 Hz)
+  // rather than a stale 40-100 ms gap when a new audio frame arrives.
   useEffect(() => {
     const el = canvas.current
     if (!el || !active) return
@@ -43,17 +69,12 @@ export const Analyzer = memo(function Analyzer({
     if (!ctx) return
 
     const bank = bankRef.current
-    let width = 0
-    let height = 0
-    let dpr = 1
-    let last = 0
-    let raf = 0
-    let timer = 0
-
-    // Offscreen static cache of the 24x16 unlit segment grid (rebuilt only on resize/style change).
     const bgCanvas = document.createElement('canvas')
     const bgCtx = bgCanvas.getContext('2d')
 
+    let width = 0
+    let height = 0
+    let dpr = 1
     let phosphor = ''
     let aqua = ''
     let peakColor = ''
@@ -96,12 +117,13 @@ export const Analyzer = memo(function Analyzer({
 
     function rebuildStaticGrid() {
       readThemeMetrics()
+      themeDirtyRef.current = false
       pitch = width / SPECTRUM_BANDS
       row = height / 16
       barW = Math.max(1, pitch * (1 - channelGap))
       barH = Math.max(1, row * ledHeight)
 
-      if (bgCtx) {
+      if (bgCtx && width > 0 && height > 0) {
         bgCanvas.width = el!.width
         bgCanvas.height = el!.height
         bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -127,27 +149,44 @@ export const Analyzer = memo(function Analyzer({
       return j < 8 ? phosphor : aqua
     }
 
-    function schedule() {
-      if (raf || timer) return
-      const delay = reducedRef.current ? 200 - (performance.now() - last) : 0
-      if (delay > 0) {
-        timer = window.setTimeout(() => {
-          timer = 0
-          raf = requestAnimationFrame(draw)
-        }, delay)
-      } else {
-        raf = requestAnimationFrame(draw)
+    function ensureSize() {
+      const nextW = el!.clientWidth
+      const nextH = el!.clientHeight
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2)
+      const pixelW = Math.round(nextW * nextDpr)
+      const pixelH = Math.round(nextH * nextDpr)
+      if (
+        nextW !== width ||
+        nextH !== height ||
+        nextDpr !== dpr ||
+        el!.width !== pixelW ||
+        el!.height !== pixelH
+      ) {
+        width = nextW
+        height = nextH
+        dpr = nextDpr
+        el!.width = pixelW
+        el!.height = pixelH
+        ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
+        rebuildStaticGrid()
+      } else if (themeDirtyRef.current) {
+        rebuildStaticGrid()
       }
     }
 
+    let last = performance.now()
+    let raf = 0
+    let timer = 0
+
     function draw(now: number) {
-      raf = 0
+      ensureSize()
       if (width <= 0 || height <= 0) return
-      const dt = last ? Math.min(100, Math.max(0, now - last)) : 16.67
+
+      const dt = Math.min(50, Math.max(0, now - last))
       last = now
 
       const snap = reducedRef.current || frameStateRef.current === 'unavailable'
-      const settling = advanceSpectrumBank(bank, dt, now, snap)
+      advanceSpectrumBank(bank, dt, now, snap)
       const { levels, peaks } = bank
 
       // Blit cached static unlit segment grid in a single drawImage call.
@@ -217,13 +256,13 @@ export const Analyzer = memo(function Analyzer({
         }
       }
 
-      // 2. Partial top-segment illumination for fluid sub-segment motion without losing LED segmentation.
+      // 2. Partial top-segment illumination for fluid sub-segment motion while preserving LED segmentation.
       if (!snap) {
         for (let i = 0; i < SPECTRUM_BANDS; i++) {
           const exact = levels[i] * 16
           const full = Math.floor(exact)
           const frac = exact - full
-          if (full < 16 && frac > 0.04) {
+          if (full < 16 && frac > 0.02) {
             ctx!.globalAlpha = frac
             ctx!.fillStyle = rowFillFor(full)
             ctx!.fillRect(i * pitch, (15 - full) * row, barW, barH)
@@ -241,62 +280,29 @@ export const Analyzer = memo(function Analyzer({
           ctx!.fillRect(i * pitch, y, barW, barH)
         }
       }
-
-      if (!reducedRef.current && settling) {
-        schedule()
-      }
     }
 
-    function resize(forceRebuild = false) {
-      const nextW = el!.clientWidth
-      const nextH = el!.clientHeight
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 2)
-      const pixelW = Math.round(nextW * nextDpr)
-      const pixelH = Math.round(nextH * nextDpr)
-      if (
-        !forceRebuild &&
-        nextW === width &&
-        nextH === height &&
-        nextDpr === dpr &&
-        el!.width === pixelW &&
-        el!.height === pixelH
-      ) {
-        return
-      }
-      width = nextW
-      height = nextH
-      dpr = nextDpr
-      el!.width = pixelW
-      el!.height = pixelH
-      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
-      rebuildStaticGrid()
-      schedule()
-    }
-
-    const observer = new ResizeObserver(() => resize(false))
-    resize(true)
+    const observer = new ResizeObserver(() => ensureSize())
+    ensureSize()
     observer.observe(el)
 
-    let lastUnavailable: boolean | undefined
-    const stop = subscribe((next) => {
-      frameStateRef.current = next.state
-      setSpectrumTargets(bank, next)
-      const missing = next.state === 'unavailable'
-      if (missing !== lastUnavailable) {
-        lastUnavailable = missing
-        setUnavailable(missing)
+    if (reduced) {
+      draw(performance.now())
+      timer = window.setInterval(() => draw(performance.now()), 200)
+    } else {
+      const loop = (now: number) => {
+        draw(now)
+        raf = requestAnimationFrame(loop)
       }
-      // Wake persistent loop only if currently idle; never restart an active loop.
-      schedule()
-    })
+      raf = requestAnimationFrame(loop)
+    }
 
     return () => {
-      stop()
       observer.disconnect()
       cancelAnimationFrame(raf)
-      clearTimeout(timer)
+      clearInterval(timer)
     }
-  }, [active, reduced, subscribe, style, mode])
+  }, [active, reduced])
 
   return (
     <article className="analyzer instrument">

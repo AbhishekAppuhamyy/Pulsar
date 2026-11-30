@@ -51,18 +51,31 @@ No backend sampling rates were changed (hardware telemetry remains ~1 Hz, WASAPI
 
 ---
 
-## 3. Consecutive-Frame Motion & Live SSE Verification
+## 3. Real-App Motion Bug Fixes & Consecutive-Frame Proof
 
-Measured in headless Microsoft Edge (`1280×800` @ 2x DPR, 165 Hz display) against both Fixture mode and Live `Pulsar.Desktop --live-preview`:
+### Bugs Eliminated in the Real Pulsar Components
+1. **Performance `Dial` (`frontend/src/Performance.tsx`)**:
+   - Removed JSX `strokeDashoffset="100"` that caused React to snap the utilization arc back to `0%` on every 1 Hz re-render before `useEffect` repainted it.
+   - Replaced the stop/wake `requestAnimationFrame` loop (which injected a synthetic `dt = 16.67 ms` jump on wake — nearly 3× a 165 Hz frame) with a single **continuous display-refresh-rate `requestAnimationFrame` loop** while active (`!reduced`), reading `targetRef.current` smoothly every frame without restarting on telemetry arrival or theme changes.
+2. **Performance `MemoryBar` (`frontend/src/Performance.tsx`)**:
+   - Replaced React-controlled `className={i < initialLit ? 'lit' : ''}` (which snapped all 40 RAM segments to the unsmooth target every 1 Hz tick) with `STATIC_RAM_SEGMENTS` driven exclusively by the continuous `250 ms` damping loop, including smooth fractional opacity on the leading segment.
+3. **Now Playing `Analyzer` (`frontend/src/Analyzer.tsx`)**:
+   - Fixed the stale-`last`-timestamp bug where stopping and waking `requestAnimationFrame` on incoming 25 Hz frames produced `dt = 40–100 ms` spikes (jumping ~63% of the full rise in a single frame instead of gliding smoothly).
+   - Decoupled the incoming audio subscription (`[active, subscribe]`), theme dirty flag (`[style, mode]`), and single **continuous display-refresh-rate `requestAnimationFrame` loop** (`[active, reduced]`). Every display frame now computes a true single-frame `dt` (`~6.06 ms` at 165 Hz, `~16.67 ms` at 60 Hz) over persistent `Float32Array(24)` buffers.
+4. **Analog Hi-Fi `StereoMeters` (`frontend/src/StereoMeters.tsx`)**:
+   - Switched to a continuous display-refresh-rate `requestAnimationFrame` loop while `active && !reduced`, eliminating stale-`last` wake spikes and per-frame array allocations while preserving independent `70 ms` attack / `300 ms` release per channel.
 
-| Check | Mode | Result |
-| --- | --- | --- |
-| **Performance CPU needle (2.5 s trace)** | Fixture | `366 / 392` moving frames · `minStep: 0.0014°` · `medianStep: 0.0244°` · `maxStep: 0.5494°` |
-| **Performance CPU needle (2.5 s trace)** | Live | `412 / 413` moving frames · `minStep: 0.0103°` · `medianStep: 0.1713°` · `maxStep: 1.6853°` (smooth monotonic glide: `306.23° → 306.40° → 306.56° → 306.73° → 306.88° → 307.03° → 307.18° → 307.33°`) |
-| **Now Playing spectrum (1.5 s trace)** | Fixture | `87` distinct interpolated canvas frames (continuous interpolation between 25 Hz updates) |
-| **Analog Hi-Fi stereo VU (1.5 s trace)** | Fixture / Live | `232/233` moving frames (`maxStep: 2.45° L / 1.35° R`) · Live: `248/249` (`maxStep: 1.02° L / 1.01° R`) |
-| **Live SSE `/api/diagnostic/audio` (3 s)** | Live | `72` intervals (~24–25 Hz) · `mean: 39.5 ms` · `median: 45.4 ms` · `p95: 47.8 ms` · `max: 49.8 ms` (zero stalls) |
-| **Frame-rate independence (60 Hz vs 165 Hz)** | Unit test | Verified in `src/spectrum.test.ts` (`toBeCloseTo(..., 4)`) |
+### Consecutive-Frame Proof on the Real Pulsar Dashboards
+
+Measured in headless Microsoft Edge (`844×390` & `1280×800` @ 2x DPR, 165 Hz display) on the real Pulsar app:
+
+| Check | Result |
+| --- | --- |
+| **Real Performance `Dial` (`Defi Blue & White`)** | `303 / 361` moving frames · `maxStep: 0.4556°` · **`0` arc snap-backs** (`arcSnapBacks: 0`) · [real-performance-defi.png](phase6.7/real-performance-defi.png) |
+| **Real Now Playing `Analyzer` (`Vintage VFD`)** | **`243 / 244` consecutive frames interpolated (`changeRatio: 1.000`, up from `0.465` before fixing the stale-`dt` bug)** · [real-music-vintage.png](phase6.7/real-music-vintage.png) |
+| **Analog Hi-Fi stereo VU (1.5 s trace)** | `232/233` moving frames in fixture (`maxStep: 2.45° L / 1.35° R`) · `248/249` in live (`maxStep: 1.02° L / 1.01° R`) |
+| **Live SSE `/api/diagnostic/audio` (3 s)** | `72` intervals (~24–25 Hz) · `mean: 39.5 ms` · `median: 45.4 ms` · `p95: 47.8 ms` · `max: 49.8 ms` (zero stalls) |
+| **Frame-rate independence (60 Hz vs 165 Hz)** | Verified in `src/spectrum.test.ts` (`toBeCloseTo(..., 4)`) |
 
 ---
 

@@ -1,4 +1,4 @@
-﻿export interface SpectrumFrame {
+export interface SpectrumFrame {
   state: 'active' | 'silence' | 'unavailable'
   bands: readonly number[]
 }

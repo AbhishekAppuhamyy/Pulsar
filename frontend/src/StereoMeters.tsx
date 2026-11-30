@@ -32,72 +32,71 @@ export const StereoMeters = memo(function StereoMeters({
   const isLive = liveStereoRef !== undefined
   const needles = useRef<(SVGLineElement | null)[]>([])
   const levels = useRef(new Float32Array(2))
+  const audibleRef = useRef(audible)
+  const unavailableRef = useRef(unavailable)
+  audibleRef.current = audible
+  unavailableRef.current = unavailable
 
   useEffect(() => {
     if (!active) return
-    let frame = 0,
-      timer = 0,
-      last = performance.now()
+    let frame = 0
+    let timer = 0
+    let last = performance.now()
 
     function draw(now: number) {
+      const isUnavail = unavailableRef.current
       let t0 = 0
       let t1 = 0
-      if (!unavailable) {
+      if (!isUnavail) {
         if (isLive) {
           const s = liveStereoRef.current
           if (s && s.channelLayout !== 'unsupported') {
             t0 = Math.max(0, Math.min(1, s.leftLevel))
             t1 = Math.max(0, Math.min(1, s.rightLevel))
           }
-        } else if (audible) {
+        } else if (audibleRef.current) {
           const pair = fixtureStereo(now / 1000)
           t0 = pair[0]
           t1 = pair[1]
         }
       }
 
-      const dt = Math.min(100, Math.max(0, now - last))
+      const dt = Math.min(50, Math.max(0, now - last))
       last = now
-      const snap = reduced || unavailable
+      const snap = reduced || isUnavail
       const attackAlpha = snap ? 1 : 1 - Math.exp(-dt / VU_ATTACK_MS)
       const releaseAlpha = snap ? 1 : 1 - Math.exp(-dt / VU_RELEASE_MS)
 
-      let settling = false
-      const targetPair = [t0, t1]
       for (let i = 0; i < 2; i++) {
-        const target = targetPair[i]
+        const target = i === 0 ? t0 : t1
         const current = levels.current[i]
         const alpha = target > current ? attackAlpha : releaseAlpha
         let v = snap ? target : current + (target - current) * alpha
-        if (Math.abs(target - v) < VU_SETTLE_EPSILON) {
-          v = target
-        } else {
-          settling = true
-        }
+        if (Math.abs(target - v) < VU_SETTLE_EPSILON) v = target
         levels.current[i] = v
-        const angle = -48 + v * 96
         needles.current[i]?.setAttribute(
           'transform',
-          `rotate(${angle} 80 92)`,
+          `rotate(${-48 + v * 96} 80 92)`,
         )
       }
-
-      const keepRunning = isLive
-        ? !unavailable || settling
-        : (!unavailable && audible) || settling
-      if (keepRunning) {
-        if (reduced)
-          timer = window.setTimeout(() => draw(performance.now()), 200)
-        else frame = requestAnimationFrame(draw)
-      }
     }
 
-    draw(last)
+    if (reduced) {
+      draw(last)
+      timer = window.setInterval(() => draw(performance.now()), 200)
+    } else {
+      const loop = (now: number) => {
+        draw(now)
+        frame = requestAnimationFrame(loop)
+      }
+      frame = requestAnimationFrame(loop)
+    }
+
     return () => {
       cancelAnimationFrame(frame)
-      clearTimeout(timer)
+      clearInterval(timer)
     }
-  }, [active, reduced, audible, unavailable, isLive, liveStereoRef])
+  }, [active, reduced, isLive, liveStereoRef])
 
   const statusLabel = unavailable
     ? 'Audio output unavailable'
