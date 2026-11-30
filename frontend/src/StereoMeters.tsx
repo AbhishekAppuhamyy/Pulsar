@@ -9,6 +9,11 @@ function fixtureStereo(seconds: number) {
   ]
 }
 
+// Independent analog VU meter attack/release time constants (ms).
+const VU_ATTACK_MS = 70
+const VU_RELEASE_MS = 300
+const VU_SETTLE_EPSILON = 0.0005
+
 export const StereoMeters = memo(function StereoMeters({
   active,
   reduced,
@@ -26,8 +31,7 @@ export const StereoMeters = memo(function StereoMeters({
 }) {
   const isLive = liveStereoRef !== undefined
   const needles = useRef<(SVGLineElement | null)[]>([])
-  const levels = useRef([0, 0])
-  const lastAngles = useRef([Number.NaN, Number.NaN])
+  const levels = useRef(new Float32Array(2))
 
   useEffect(() => {
     if (!active) return
@@ -36,44 +40,51 @@ export const StereoMeters = memo(function StereoMeters({
       last = performance.now()
 
     function draw(now: number) {
-      let targets: [number, number]
-      if (unavailable) {
-        targets = [0, 0]
-      } else if (isLive) {
-        const s = liveStereoRef.current
-        if (!s || s.channelLayout === 'unsupported') {
-          targets = [0, 0]
-        } else {
-          targets = [
-            Math.max(0, Math.min(1, s.leftLevel)),
-            Math.max(0, Math.min(1, s.rightLevel)),
-          ]
+      let t0 = 0
+      let t1 = 0
+      if (!unavailable) {
+        if (isLive) {
+          const s = liveStereoRef.current
+          if (s && s.channelLayout !== 'unsupported') {
+            t0 = Math.max(0, Math.min(1, s.leftLevel))
+            t1 = Math.max(0, Math.min(1, s.rightLevel))
+          }
+        } else if (audible) {
+          const pair = fixtureStereo(now / 1000)
+          t0 = pair[0]
+          t1 = pair[1]
         }
-      } else {
-        const pair = audible ? fixtureStereo(now / 1000) : [0, 0]
-        targets = [pair[0], pair[1]]
       }
 
-      const blend =
-        reduced || unavailable ? 1 : 1 - Math.exp(-(now - last) / 85)
+      const dt = Math.min(100, Math.max(0, now - last))
       last = now
+      const snap = reduced || unavailable
+      const attackAlpha = snap ? 1 : 1 - Math.exp(-dt / VU_ATTACK_MS)
+      const releaseAlpha = snap ? 1 : 1 - Math.exp(-dt / VU_RELEASE_MS)
+
+      let settling = false
+      const targetPair = [t0, t1]
       for (let i = 0; i < 2; i++) {
-        let v = levels.current[i] + (targets[i] - levels.current[i]) * blend
-        if (v < 0.001) v = 0
+        const target = targetPair[i]
+        const current = levels.current[i]
+        const alpha = target > current ? attackAlpha : releaseAlpha
+        let v = snap ? target : current + (target - current) * alpha
+        if (Math.abs(target - v) < VU_SETTLE_EPSILON) {
+          v = target
+        } else {
+          settling = true
+        }
         levels.current[i] = v
         const angle = -48 + v * 96
-        if (Math.abs(angle - lastAngles.current[i]) >= 0.05 || Number.isNaN(lastAngles.current[i])) {
-          lastAngles.current[i] = angle
-          needles.current[i]?.setAttribute(
-            'transform',
-            `rotate(${angle.toFixed(2)} 80 92)`,
-          )
-        }
+        needles.current[i]?.setAttribute(
+          'transform',
+          `rotate(${angle} 80 92)`,
+        )
       }
 
       const keepRunning = isLive
-        ? !unavailable
-        : !unavailable && (audible || levels.current.some((v) => v > 0))
+        ? !unavailable || settling
+        : (!unavailable && audible) || settling
       if (keepRunning) {
         if (reduced)
           timer = window.setTimeout(() => draw(performance.now()), 200)

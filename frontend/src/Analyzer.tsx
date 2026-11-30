@@ -2,8 +2,10 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { Appearance, MusicStyle } from './themes'
 import { AudioLines } from 'lucide-react'
 import {
-  advanceMeter,
-  createMeter,
+  advanceSpectrumBank,
+  createSpectrumBank,
+  setSpectrumTargets,
+  SPECTRUM_BANDS,
   type SpectrumFrame,
   type SubscribeSpectrum,
 } from './spectrum'
@@ -23,7 +25,16 @@ export const Analyzer = memo(function Analyzer({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unavailable, setUnavailable] = useState(false)
-  const bank = useRef(Array.from({ length: 24 }, createMeter))
+  // Persistent Float32Array animation state (preserved across theme changes).
+  const bankRef = useRef(createSpectrumBank())
+  const frameStateRef = useRef<SpectrumFrame['state']>('silence')
+  const styleRef = useRef(style)
+  const modeRef = useRef(mode)
+  const reducedRef = useRef(reduced)
+
+  styleRef.current = style
+  modeRef.current = mode
+  reducedRef.current = reduced
 
   useEffect(() => {
     const el = canvas.current
@@ -31,50 +42,61 @@ export const Analyzer = memo(function Analyzer({
     const ctx = el.getContext('2d', { alpha: true })
     if (!ctx) return
 
+    const bank = bankRef.current
     let width = 0
     let height = 0
     let dpr = 1
     let last = 0
     let raf = 0
     let timer = 0
-    let frame: SpectrumFrame = { state: 'silence', bands: [] }
-    const meters = bank.current
 
-    // Pre-allocated per-band buffers to avoid any GC churn in the render loop.
-    const bandSegments = new Int8Array(24)
-    const bandPeaks = new Int8Array(24)
-
-    const palette = getComputedStyle(el)
-    const phosphor = palette.getPropertyValue('--phosphor').trim()
-    const aqua = palette.getPropertyValue('--aqua').trim()
-    const peak = palette.getPropertyValue('--peak').trim()
-    const off = palette.getPropertyValue('--segment-off').trim()
-
-    let gradient: CanvasGradient | null = null
     // Offscreen static cache of the 24x16 unlit segment grid (rebuilt only on resize/style change).
     const bgCanvas = document.createElement('canvas')
     const bgCtx = bgCanvas.getContext('2d')
 
-    const ledHeight =
-      style === 'alpine'
-        ? 0.92
-        : style === 'amber'
-          ? 0.46
-          : style === 'winamp'
-            ? 0.8
-            : 0.68
-    const channelGap =
-      style === 'amber' ? 0.28 : style === 'winamp' ? 0.07 : 0.14
-    const useGradient = mode === 'gradient' || style === 'alpine'
-    const isWinamp = style === 'winamp'
-
+    let phosphor = ''
+    let aqua = ''
+    let peakColor = ''
+    let offColor = ''
+    let gradient: CanvasGradient | null = null
+    let ledHeight = 0.68
+    let channelGap = 0.14
+    let useGradient = false
+    let isWinamp = false
     let pitch = 0
     let row = 0
     let barW = 1
     let barH = 1
 
+    function readThemeMetrics() {
+      const currentStyle = styleRef.current
+      const currentMode = modeRef.current
+      const palette = getComputedStyle(el!)
+      phosphor = palette.getPropertyValue('--phosphor').trim()
+      aqua = palette.getPropertyValue('--aqua').trim()
+      peakColor = palette.getPropertyValue('--peak').trim()
+      offColor = palette.getPropertyValue('--segment-off').trim()
+      ledHeight =
+        currentStyle === 'alpine'
+          ? 0.92
+          : currentStyle === 'amber'
+            ? 0.46
+            : currentStyle === 'winamp'
+              ? 0.8
+              : 0.68
+      channelGap =
+        currentStyle === 'amber'
+          ? 0.28
+          : currentStyle === 'winamp'
+            ? 0.07
+            : 0.14
+      useGradient = currentMode === 'gradient' || currentStyle === 'alpine'
+      isWinamp = currentStyle === 'winamp'
+    }
+
     function rebuildStaticGrid() {
-      pitch = width / 24
+      readThemeMetrics()
+      pitch = width / SPECTRUM_BANDS
       row = height / 16
       barW = Math.max(1, pitch * (1 - channelGap))
       barH = Math.max(1, row * ledHeight)
@@ -84,8 +106,8 @@ export const Analyzer = memo(function Analyzer({
         bgCanvas.height = el!.height
         bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
         bgCtx.clearRect(0, 0, width, height)
-        bgCtx.fillStyle = off
-        for (let i = 0; i < 24; i++) {
+        bgCtx.fillStyle = offColor
+        for (let i = 0; i < SPECTRUM_BANDS; i++) {
           const x = i * pitch
           for (let j = 0; j < 16; j++) {
             bgCtx.fillRect(x, (15 - j) * row, barW, barH)
@@ -96,12 +118,18 @@ export const Analyzer = memo(function Analyzer({
       gradient = ctx!.createLinearGradient(0, height, 0, 0)
       gradient.addColorStop(0, phosphor)
       gradient.addColorStop(0.7, aqua)
-      gradient.addColorStop(1, peak)
+      gradient.addColorStop(1, peakColor)
+    }
+
+    function rowFillFor(j: number): string | CanvasGradient {
+      if (useGradient && gradient) return gradient
+      if (isWinamp) return j >= 13 ? peakColor : j >= 9 ? aqua : phosphor
+      return j < 8 ? phosphor : aqua
     }
 
     function schedule() {
       if (raf || timer) return
-      const delay = reduced ? 200 - (performance.now() - last) : 0
+      const delay = reducedRef.current ? 200 - (performance.now() - last) : 0
       if (delay > 0) {
         timer = window.setTimeout(() => {
           timer = 0
@@ -115,23 +143,12 @@ export const Analyzer = memo(function Analyzer({
     function draw(now: number) {
       raf = 0
       if (width <= 0 || height <= 0) return
-      const dt = last ? Math.min(100, now - last) : 40
+      const dt = last ? Math.min(100, Math.max(0, now - last)) : 16.67
       last = now
 
-      const isActive = frame.state === 'active'
-      const isUnavailable = frame.state === 'unavailable'
-      const snap = reduced || isUnavailable
-      let settling = false
-
-      for (let i = 0; i < 24; i++) {
-        const target = isActive ? (frame.bands[i] ?? 0) : 0
-        const meter = meters[i]
-        const segments = advanceMeter(meter, target, dt, now, snap)
-        bandSegments[i] = segments
-        bandPeaks[i] = meter.peak - 1
-        settling ||=
-          Math.abs(meter.level - target / 255) > 0.002 || meter.peak > segments
-      }
+      const snap = reducedRef.current || frameStateRef.current === 'unavailable'
+      const settling = advanceSpectrumBank(bank, dt, now, snap)
+      const { levels, peaks } = bank
 
       // Blit cached static unlit segment grid in a single drawImage call.
       ctx!.clearRect(0, 0, width, height)
@@ -139,99 +156,105 @@ export const Analyzer = memo(function Analyzer({
         ctx!.drawImage(bgCanvas, 0, 0, width, height)
       }
 
-      // Batch lit segments by fillStyle (at most 3-4 fillStyle switches instead of 384).
+      // 1. Batch full-intensity lit segments by color (<= 3 fillStyle switches).
+      ctx!.globalAlpha = 1
       if (useGradient && gradient) {
         ctx!.fillStyle = gradient
-        for (let i = 0; i < 24; i++) {
-          const segs = bandSegments[i]
-          if (segs <= 0) continue
+        for (let i = 0; i < SPECTRUM_BANDS; i++) {
+          const full = Math.floor(levels[i] * 16)
+          if (full <= 0) continue
           const x = i * pitch
-          const peakRow = bandPeaks[i]
-          for (let j = 0; j < segs; j++) {
-            if (j === peakRow) continue
+          for (let j = 0; j < full; j++) {
             ctx!.fillRect(x, (15 - j) * row, barW, barH)
           }
         }
       } else if (isWinamp) {
-        // Rows 0..8: phosphor, 9..12: aqua, 13..15: peak
         ctx!.fillStyle = phosphor
-        for (let i = 0; i < 24; i++) {
-          const lim = Math.min(9, bandSegments[i])
+        for (let i = 0; i < SPECTRUM_BANDS; i++) {
+          const lim = Math.min(9, Math.floor(levels[i] * 16))
           if (lim <= 0) continue
           const x = i * pitch
-          const peakRow = bandPeaks[i]
           for (let j = 0; j < lim; j++) {
-            if (j === peakRow) continue
             ctx!.fillRect(x, (15 - j) * row, barW, barH)
           }
         }
         ctx!.fillStyle = aqua
-        for (let i = 0; i < 24; i++) {
-          const lim = Math.min(13, bandSegments[i])
+        for (let i = 0; i < SPECTRUM_BANDS; i++) {
+          const lim = Math.min(13, Math.floor(levels[i] * 16))
           if (lim <= 9) continue
           const x = i * pitch
-          const peakRow = bandPeaks[i]
           for (let j = 9; j < lim; j++) {
-            if (j === peakRow) continue
             ctx!.fillRect(x, (15 - j) * row, barW, barH)
           }
         }
-        ctx!.fillStyle = peak
-        for (let i = 0; i < 24; i++) {
-          const lim = bandSegments[i]
+        ctx!.fillStyle = peakColor
+        for (let i = 0; i < SPECTRUM_BANDS; i++) {
+          const lim = Math.floor(levels[i] * 16)
           if (lim <= 13) continue
           const x = i * pitch
-          const peakRow = bandPeaks[i]
           for (let j = 13; j < lim; j++) {
-            if (j === peakRow) continue
             ctx!.fillRect(x, (15 - j) * row, barW, barH)
           }
         }
       } else {
-        // Rows 0..7: phosphor, 8..15: aqua
         ctx!.fillStyle = phosphor
-        for (let i = 0; i < 24; i++) {
-          const lim = Math.min(8, bandSegments[i])
+        for (let i = 0; i < SPECTRUM_BANDS; i++) {
+          const lim = Math.min(8, Math.floor(levels[i] * 16))
           if (lim <= 0) continue
           const x = i * pitch
-          const peakRow = bandPeaks[i]
           for (let j = 0; j < lim; j++) {
-            if (j === peakRow) continue
             ctx!.fillRect(x, (15 - j) * row, barW, barH)
           }
         }
         ctx!.fillStyle = aqua
-        for (let i = 0; i < 24; i++) {
-          const lim = bandSegments[i]
+        for (let i = 0; i < SPECTRUM_BANDS; i++) {
+          const lim = Math.floor(levels[i] * 16)
           if (lim <= 8) continue
           const x = i * pitch
-          const peakRow = bandPeaks[i]
           for (let j = 8; j < lim; j++) {
-            if (j === peakRow) continue
             ctx!.fillRect(x, (15 - j) * row, barW, barH)
           }
         }
       }
 
-      // Draw peak hold caps in one batch.
-      ctx!.fillStyle = peak
-      for (let i = 0; i < 24; i++) {
-        const peakRow = bandPeaks[i]
-        if (peakRow >= 0 && peakRow < 16) {
-          ctx!.fillRect(i * pitch, (15 - peakRow) * row, barW, barH)
+      // 2. Partial top-segment illumination for fluid sub-segment motion without losing LED segmentation.
+      if (!snap) {
+        for (let i = 0; i < SPECTRUM_BANDS; i++) {
+          const exact = levels[i] * 16
+          const full = Math.floor(exact)
+          const frac = exact - full
+          if (full < 16 && frac > 0.04) {
+            ctx!.globalAlpha = frac
+            ctx!.fillStyle = rowFillFor(full)
+            ctx!.fillRect(i * pitch, (15 - full) * row, barW, barH)
+          }
         }
       }
 
-      if (!reduced && settling) schedule()
+      // 3. Smooth time-based peak hold caps (continuous floating-point vertical position).
+      ctx!.globalAlpha = 1
+      ctx!.fillStyle = peakColor
+      for (let i = 0; i < SPECTRUM_BANDS; i++) {
+        const p = peaks[i]
+        if (p > 0.02) {
+          const y = (15 - Math.min(15, p * 15)) * row
+          ctx!.fillRect(i * pitch, y, barW, barH)
+        }
+      }
+
+      if (!reducedRef.current && settling) {
+        schedule()
+      }
     }
 
-    function resize() {
+    function resize(forceRebuild = false) {
       const nextW = el!.clientWidth
       const nextH = el!.clientHeight
       const nextDpr = Math.min(window.devicePixelRatio || 1, 2)
       const pixelW = Math.round(nextW * nextDpr)
       const pixelH = Math.round(nextH * nextDpr)
       if (
+        !forceRebuild &&
         nextW === width &&
         nextH === height &&
         nextDpr === dpr &&
@@ -250,18 +273,20 @@ export const Analyzer = memo(function Analyzer({
       schedule()
     }
 
-    const observer = new ResizeObserver(resize)
-    resize()
+    const observer = new ResizeObserver(() => resize(false))
+    resize(true)
     observer.observe(el)
 
     let lastUnavailable: boolean | undefined
     const stop = subscribe((next) => {
-      frame = next
+      frameStateRef.current = next.state
+      setSpectrumTargets(bank, next)
       const missing = next.state === 'unavailable'
       if (missing !== lastUnavailable) {
         lastUnavailable = missing
         setUnavailable(missing)
       }
+      // Wake persistent loop only if currently idle; never restart an active loop.
       schedule()
     })
 
