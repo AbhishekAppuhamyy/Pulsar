@@ -122,6 +122,7 @@ export interface LiveDiagnosticPayload {
   selectedNetworkAdapterId: string | null
   availableRamBytes: number | null
   ramUsagePct: number | null
+  processorName?: string | null
   cpuTemperatureSource?: string
   availableMediaSessions?: MediaSessionOption[]
   selectedMediaSessionId?: string | null

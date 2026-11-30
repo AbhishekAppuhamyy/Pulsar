@@ -62,3 +62,5 @@ Additional optional fields may be introduced within V1. Readers ignore unknown f
 ## Phase 3 implementation notes
 
 All V1 HTTPS routes (`/api/v1/pairings`, `/api/v1/sessions`, `/api/v1/snapshot`) and the WebSockets-only SignalR hub (`/hubs/v1/dashboard` with `Subscribe` and `ControlMedia`) are implemented in `Pulsar.Server` against the V1 wire types in `Pulsar.Core` using `DeterministicFixtureProvider` until Phases 4–6 connect live Windows providers. Browser-origin requests (`Origin` header) and non-on-link remote addresses are rejected with `application/problem+json`.
+
+The authenticated loopback diagnostic telemetry response optionally includes `processorName`, the Windows processor display name or null when unavailable. This is desktop presentation metadata outside the V1 SignalR metrics envelope.

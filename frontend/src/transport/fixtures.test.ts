@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+﻿import { expect, it } from 'vitest'
 import { fixtureBands, fixtureLoad } from './fixtures'
 
 it('replays the same readings for a given fixture tick', () => {

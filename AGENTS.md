@@ -2,6 +2,14 @@
 
 Pulsar pairs a Windows monitor and media controller with a local Android dashboard. Phases 1, 2, 2.1, 2.2 (fixture UI and multi-style theme engine), Phase 3 (desktop-side secure connection infrastructure), Phase 4 / 4.1 (real Windows hardware telemetry and read-only ASUS ATKACPI CPU temperature fallback), Phase 5 (Windows GSMTC media integration) and Phase 6 (real WASAPI loopback FFT and independent stereo dBFS meters) are implemented. Android Studio and SDK upgrades remain deferred until Phase 8. Keep the browser entry point fixture-only. Phase 7 (Windows desktop finalization and packaging) requires separate approval.
 
+## NON-NEGOTIABLE GIT RULE
+
+- **NEVER** automatically stage, commit or push anything.
+- Do **not** run `git commit`, `git add`, `git push`, `git commit --amend`, `git clean`, `git stash`, `git reset`, `git rebase`, automatic checkpoints, or any destructive Git operation.
+- Do **not** discard existing user changes.
+- Leave all changes in the working tree for manual review by the repository owner, who manages Git commits directly.
+- This rule supersedes all previous instructions requesting automatic commits.
+
 ## Repository conventions
 
 - Inspect Git status and relevant project files before editing. Preserve existing work and follow the owner's scope.
@@ -17,4 +25,4 @@ Update [the wire contract](docs/API.md), both consumers and the relevant fixture
 
 ## After implementation approval
 
-Pin exact compatible packages and commit the lockfiles with the first scaffold. Record the reference PC, handset and build versions with performance results. Use [the roadmap](docs/ROADMAP.md) for the acceptance criteria of each phase.
+Pin exact compatible packages and leave the lockfiles for owner review with the first scaffold. Record the reference PC, handset and build versions with performance results. Use [the roadmap](docs/ROADMAP.md) for the acceptance criteria of each phase.

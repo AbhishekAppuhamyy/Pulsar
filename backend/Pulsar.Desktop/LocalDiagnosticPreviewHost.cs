@@ -157,6 +157,18 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
             await next(context).ConfigureAwait(false);
         });
 
+        string? processorName = null;
+        try
+        {
+            processorName = (Microsoft.Win32.Registry.GetValue(
+                @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+                "ProcessorNameString", null) as string)?.Trim();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            // Processor identification is optional on restricted hosts.
+        }
+
         app.MapGet("/api/diagnostic/telemetry", async context =>
         {
             HardwareTelemetrySample? hw = _telemetry.LatestHardwareSample;
@@ -165,6 +177,7 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
             var payload = new
             {
                 mode = "live",
+                processorName,
                 computerName = _telemetry.ComputerName,
                 snapshot,
                 availableGpus = hw?.AvailableGpus ?? Array.Empty<GpuAdapterInfo>(),
