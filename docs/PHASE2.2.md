@@ -48,3 +48,20 @@ The browser matrix uses the Phase 1 reference PC and Edge 158.0.4370.45. Each of
 | Instrument rendering | Edge reported the yellow Sport Chrono SVG needle and Canvas pixel samples confirmed the Vintage and Amber phosphor colors after switching. The simulated analog needles moved during play and settled on pause. |
 | Missing and stale data | Every Performance style displayed a missing GPU reading and unavailable temperature. Every receiver disabled transport and displayed unavailable output during disconnection. The host displayed stale age after three missed seconds. |
 | Timing | Under system reduced motion, Canvas drew and the analog needle updated at most five times in the sampled second. Switching to Performance stopped Canvas draws. Previous and next changed the fixture track through the shared controls. |
+
+## Completion audit
+
+The audit began at the committed theme engine (`daddd0e`) with a clean working tree. The six Performance presets, five receiver presets, appearance controls, local preferences, independent simulated stereo meters and 22 gallery images were already present.
+
+VS Code reported five TS2882 errors in `frontend/src/main.tsx`. Three concerned the bundled Fontsource stylesheets and two concerned `style.css` and `themes.css`. The pinned TypeScript compiler reproduced all five with side-effect import checking enabled. The frontend now includes Vite's client asset declarations and enables `noUncheckedSideEffectImports` in its project configuration. The production build still verifies the actual stylesheet files. After the fix, the live VS Code Problems panel reported zero workspace problems.
+
+### Using the existing preview
+
+Open [the Pulsar preview](http://127.0.0.1:4173/) first. If it displays Pulsar, reuse it. Rebuilding updates the files served from `frontend/dist`. Refresh the page after the build. Vite's “Found another Vite preview process for this project” message identifies an existing server. The audit matched its listening PID, command line and served Pulsar bundle before restarting that instance for the clean install. The other project's development server on port 5173 remained running. When the Pulsar preview is stopped, the [Phase 2 startup instructions](PHASE2.md#preview) start it on the same loopback URL.
+
+### Final audit results
+
+- The locked restore, four-project Release build, ESLint, stricter type check and production build passed. All 13 Vitest cases and six xUnit cases passed.
+- All 11 presets passed all five viewport checks (55 combinations) at default text size, with independent selection and no document overflow. Fresh portrait and landscape captures were checked against the existing gallery dimensions.
+- Appearance survived page reload and a full Edge restart. Reset restored the defaults. SVG and Canvas recoloring, analog needle motion and pause, reduced motion, hidden rendering, missing GPU readings and disconnected transport passed.
+- The preview returned HTTP 200 and the served JavaScript matched the rebuilt file by SHA-256. Phase 2.2 fixture implementation and browser verification are complete. Physical Android validation remains a separate gate.
