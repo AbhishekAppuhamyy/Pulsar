@@ -1,4 +1,4 @@
-﻿import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { Performance } from './Performance'
 import { defaults } from './themes'

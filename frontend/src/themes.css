@@ -1,4 +1,4 @@
-﻿/* Appearance controls use the same palette tokens as the full instruments. */
+/* Appearance controls use the same palette tokens as the full instruments. */
 dialog {
   width: min(94vw, 560px);
   max-height: 90svh;
