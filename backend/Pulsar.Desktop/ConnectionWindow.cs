@@ -15,6 +15,7 @@ public sealed class ConnectionWindow : Window
     private readonly PulsarServerHost _host;
     private readonly WindowsCertificateStore _certStore;
     private readonly WindowsTelemetryProvider _telemetry;
+    private readonly LocalDiagnosticPreviewHost _previewHost;
     private readonly DispatcherTimer _uiTimer;
 
     private readonly ComboBox _interfaceCombo = new() { MinWidth = 360, Margin = new Thickness(0, 0, 8, 0) };
@@ -53,6 +54,9 @@ public sealed class ConnectionWindow : Window
 
     private readonly ComboBox _gpuCombo = new() { MinWidth = 340, Margin = new Thickness(0, 0, 8, 0) };
     private readonly ComboBox _netAdapterCombo = new() { MinWidth = 260, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly Button _openGraphicalPreviewButton = new() { Content = "Open Live Graphical Preview (Loopback)", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 4, 8, 0) };
+    private readonly Button _stopGraphicalPreviewButton = new() { Content = "Stop Preview", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 4, 0, 0), IsEnabled = false };
+    private readonly TextBlock _previewStatusText = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4), Foreground = Brushes.DimGray };
     private readonly TextBlock _telemetrySummaryText = new() { TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), Margin = new Thickness(0, 10, 0, 8) };
     private readonly TextBox _telemetryEnvelopeBox = new()
     {
@@ -77,6 +81,7 @@ public sealed class ConnectionWindow : Window
         _host = host;
         _certStore = certStore;
         _telemetry = telemetry;
+        _previewHost = new LocalDiagnosticPreviewHost(telemetry);
 
         Title = "Pulsar · Desktop Connection & Telemetry Manager (Phase 4)";
         Width = 840;
@@ -205,6 +210,15 @@ public sealed class ConnectionWindow : Window
         };
         netRow.Children.Add(_netAdapterCombo);
         root.Children.Add(netRow);
+
+        var previewRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 4) };
+        _openGraphicalPreviewButton.Click += async (_, _) => await OpenGraphicalPreviewAsync();
+        _stopGraphicalPreviewButton.Click += async (_, _) => await StopGraphicalPreviewAsync();
+        previewRow.Children.Add(_openGraphicalPreviewButton);
+        previewRow.Children.Add(_stopGraphicalPreviewButton);
+        root.Children.Add(previewRow);
+        _previewStatusText.Text = "Loopback live graphical preview is stopped (isolated from production LAN server).";
+        root.Children.Add(_previewStatusText);
 
         root.Children.Add(_telemetrySummaryText);
         root.Children.Add(new TextBlock
@@ -579,13 +593,47 @@ public sealed class ConnectionWindow : Window
         return $"{v:F0} B/s";
     }
 
+    private async Task OpenGraphicalPreviewAsync()
+    {
+        _openGraphicalPreviewButton.IsEnabled = false;
+        try
+        {
+            string url = await _previewHost.StartAsync();
+            _stopGraphicalPreviewButton.IsEnabled = true;
+            _previewStatusText.Text = $"Live graphical preview active on {_previewHost.BaseUri} (loopback-only, token-protected).";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url)
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Could not start live graphical preview: {ex.Message}", "Pulsar", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _openGraphicalPreviewButton.IsEnabled = true;
+        }
+    }
+
+    private async Task StopGraphicalPreviewAsync()
+    {
+        _stopGraphicalPreviewButton.IsEnabled = false;
+        await _previewHost.StopAsync();
+        _previewStatusText.Text = "Loopback live graphical preview is stopped.";
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
         _uiTimer.Stop();
         _host.Security.StateChanged -= OnSecurityStateChanged;
         NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
-        Task.Run(() => StopServerInternalAsync()).GetAwaiter().GetResult();
+        Task.Run(async () =>
+        {
+            await _previewHost.DisposeAsync();
+            await StopServerInternalAsync();
+        }).GetAwaiter().GetResult();
         base.OnClosing(e);
     }
 }

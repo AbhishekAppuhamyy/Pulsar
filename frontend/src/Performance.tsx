@@ -69,12 +69,14 @@ const graduations = [0, 20, 40, 60, 80, 100].map((value) => {
 function Dial({
   style,
   gpu,
+  modelName,
   value,
   temp,
   reduced,
 }: {
   style: PerformanceStyle
   gpu?: boolean
+  modelName?: string | null
   value: number | null
   temp: number | null
   reduced: boolean
@@ -278,7 +280,9 @@ function Dial({
         {temp === null ? 'Unavailable' : temp + ' °C'}
       </div>
       <div className="model">
-        {gpu ? 'GeForce RTX 4060' : 'Core i7-13650HX'}
+        {gpu
+          ? (modelName ?? 'GeForce RTX 4060')
+          : (modelName ?? 'Core i7-13650HX')}
       </div>
     </article>
   )
@@ -378,11 +382,13 @@ export const Performance = memo(function Performance({
   appearance = defaults,
   history,
   latest,
+  gpuName,
   reduced,
 }: {
   appearance?: Appearance
   history: (Sample | null)[]
   latest: Sample
+  gpuName?: string | null
   reduced: boolean
 }) {
   const usage =
@@ -409,6 +415,7 @@ export const Performance = memo(function Performance({
         <Dial
           style={appearance.performance}
           gpu
+          modelName={gpuName}
           value={latest.gpu}
           temp={latest.gpuTemp}
           reduced={reduced}

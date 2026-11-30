@@ -33,6 +33,11 @@ internal static class Program
             return 0;
         }
 
+        if (args is ["--live-preview"])
+        {
+            return Task.Run(RunLivePreviewCliAsync).GetAwaiter().GetResult();
+        }
+
         if (args is ["--telemetry-check", var secondsArg, var telemetryOutput]
             && int.TryParse(secondsArg, out int seconds)
             && seconds is >= 1 and <= 60)
@@ -59,6 +64,35 @@ internal static class Program
         {
             telemetryProvider.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
+    }
+
+    private static async Task<int> RunLivePreviewCliAsync()
+    {
+        await using var telemetry = new WindowsTelemetryProvider();
+        telemetry.Start();
+        await using var preview = new LocalDiagnosticPreviewHost(telemetry);
+        string url = await preview.StartAsync().ConfigureAwait(false);
+
+        Console.WriteLine($"Pulsar Live Graphical Preview (loopback-only): {url}");
+        Console.WriteLine("Press Ctrl+C to stop.");
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch
+        {
+        }
+
+        using var stopSignal = new ManualResetEventSlim(false);
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            stopSignal.Set();
+        };
+
+        stopSignal.Wait();
+        return 0;
     }
 
     private static async Task<string> RunTelemetryCheckAsync(int seconds)

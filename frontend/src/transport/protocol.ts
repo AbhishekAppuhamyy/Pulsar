@@ -25,6 +25,49 @@ export interface MetricsData {
   unavailable: Record<string, string>
 }
 
+export interface GpuAdapterOption {
+  id: string
+  name: string
+  isDiscrete: boolean
+  displayLabel: string
+}
+
+export interface NetworkAdapterOption {
+  id: string
+  name: string
+}
+
+export interface LiveDiagnosticPayload {
+  mode: 'live'
+  computerName: string
+  snapshot: {
+    protocolVersion: number
+    epoch: string
+    computerName: string
+    metrics: StreamEnvelope<MetricsData> | null
+  }
+  availableGpus: GpuAdapterOption[]
+  selectedGpuId: string | null
+  availableNetworkAdapters: NetworkAdapterOption[]
+  selectedNetworkAdapterId: string | null
+  availableRamBytes: number | null
+  ramUsagePct: number | null
+}
+
+export const PREVIEW_TOKEN_HEADER = 'X-Pulsar-Preview-Token'
+const SESSION_TOKEN_KEY = 'pulsar.diagnostic.previewToken'
+
+export const emptySample: Sample = {
+  cpu: null,
+  cpuTemp: null,
+  gpu: null,
+  gpuTemp: null,
+  used: null,
+  total: null,
+  down: null,
+  up: null,
+}
+
 function finiteOrNull(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
@@ -43,5 +86,42 @@ export function metricsDataToSample(data: MetricsData): Sample {
     total: finiteOrNull(data.ram.totalBytes),
     down: finiteOrNull(data.network.rxBytesPerSec),
     up: finiteOrNull(data.network.txBytesPerSec),
+  }
+}
+
+/**
+ * Reads and consumes a loopback-only live diagnostic preview token from the URL fragment.
+ * Returns null on non-loopback origins or when no diagnostic token was supplied (fixture mode).
+ */
+export function readLivePreviewToken(): string | null {
+  if (typeof window === 'undefined') return null
+  if (window.location.hostname !== '127.0.0.1') return null
+
+  const match = /^#live-preview=([A-Za-z0-9_-]{16,128})$/.exec(
+    window.location.hash,
+  )
+  if (match) {
+    const token = match[1]
+    try {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, token)
+    } catch {
+      /* Ignore when sessionStorage is unavailable. */
+    }
+    try {
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search,
+      )
+    } catch {
+      /* Ignore history errors. */
+    }
+    return token
+  }
+
+  try {
+    return sessionStorage.getItem(SESSION_TOKEN_KEY)
+  } catch {
+    return null
   }
 }

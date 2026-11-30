@@ -1,0 +1,237 @@
+using System.IO;
+using System.Net;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
+using Pulsar.Core;
+
+namespace Pulsar.Desktop;
+
+public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
+{
+    public const int DefaultPort = 48722;
+    public const string TokenHeaderName = "X-Pulsar-Preview-Token";
+
+    private sealed record SelectGpuBody(string? GpuId);
+    private sealed record SelectNetworkBody(string? AdapterId);
+
+    private readonly Lock _gate = new();
+    private readonly WindowsTelemetryProvider _telemetry;
+    private readonly string _sessionToken;
+    private WebApplication? _app;
+    private Uri? _baseUri;
+
+    public LocalDiagnosticPreviewHost(WindowsTelemetryProvider telemetry)
+    {
+        _telemetry = telemetry ?? throw new ArgumentNullException(nameof(telemetry));
+        _sessionToken = CryptoHelpers.GenerateRandomBase64Url(32);
+    }
+
+    public bool IsRunning
+    {
+        get { lock (_gate) return _app is not null; }
+    }
+
+    public Uri? BaseUri
+    {
+        get { lock (_gate) return _baseUri; }
+    }
+
+    public string? PreviewLaunchUrl
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _baseUri is null
+                    ? null
+                    : $"{_baseUri}#live-preview={_sessionToken}";
+            }
+        }
+    }
+
+    public static string? LocateFrontendDistDirectory()
+    {
+        string[] roots = [Directory.GetCurrentDirectory(), AppContext.BaseDirectory];
+        foreach (string start in roots)
+        {
+            DirectoryInfo? dir = new(start);
+            for (int depth = 0; depth < 8 && dir is not null; depth++)
+            {
+                string candidate = Path.Combine(dir.FullName, "frontend", "dist");
+                if (File.Exists(Path.Combine(candidate, "index.html")))
+                    return candidate;
+                dir = dir.Parent;
+            }
+        }
+
+        return null;
+    }
+
+    public async Task<string> StartAsync(int preferredPort = DefaultPort, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            if (_app is not null && _baseUri is not null)
+                return $"{_baseUri}#live-preview={_sessionToken}";
+        }
+
+        string? distDir = LocateFrontendDistDirectory();
+        if (distDir is null)
+        {
+            throw new DirectoryNotFoundException(
+                "Could not locate frontend/dist/index.html. Run 'npm --prefix frontend run build' first.");
+        }
+
+        WebApplication app = await StartOnLoopbackAsync(distDir, preferredPort, cancellationToken).ConfigureAwait(false);
+        Uri bound = new(app.Urls.Single());
+
+        lock (_gate)
+        {
+            _app = app;
+            _baseUri = bound;
+        }
+
+        return $"{bound}#live-preview={_sessionToken}";
+    }
+
+    private async Task<WebApplication> StartOnLoopbackAsync(
+        string distDir,
+        int preferredPort,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await BuildAndStartAsync(distDir, preferredPort, cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException) when (preferredPort != 0)
+        {
+            return await BuildAndStartAsync(distDir, 0, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<WebApplication> BuildAndStartAsync(
+        string distDir,
+        int port,
+        CancellationToken cancellationToken)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(kestrel =>
+        {
+            kestrel.AddServerHeader = false;
+            kestrel.Limits.MaxRequestBodySize = ProtocolConstants.MaxRequestBodyBytes;
+            // Strictly loopback-only: never reachable from LAN or external networks.
+            kestrel.Listen(IPAddress.Loopback, port);
+        });
+
+        WebApplication app = builder.Build();
+
+        app.Use(async (context, next) =>
+        {
+            IPAddress? remote = context.Connection.RemoteIpAddress;
+            if (remote is null || !IPAddress.IsLoopback(remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+
+            if (context.Request.Path.StartsWithSegments("/api/diagnostic", StringComparison.OrdinalIgnoreCase))
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                string? presented = context.Request.Headers[TokenHeaderName].FirstOrDefault();
+                if (!CryptoHelpers.FixedTimeEqualsUtf8(presented, _sessionToken))
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return;
+                }
+            }
+
+            await next(context).ConfigureAwait(false);
+        });
+
+        app.MapGet("/api/diagnostic/telemetry", async context =>
+        {
+            HardwareTelemetrySample? hw = _telemetry.LatestHardwareSample;
+            Snapshot snapshot = _telemetry.GetSnapshot();
+            var payload = new
+            {
+                mode = "live",
+                computerName = _telemetry.ComputerName,
+                snapshot,
+                availableGpus = hw?.AvailableGpus ?? Array.Empty<GpuAdapterInfo>(),
+                selectedGpuId = hw?.SelectedGpuId,
+                availableNetworkAdapters = hw?.AvailableNetworkAdapters ?? Array.Empty<NetworkAdapterInfo>(),
+                selectedNetworkAdapterId = hw?.SelectedNetworkAdapterId,
+                availableRamBytes = hw?.AvailableRamBytes,
+                ramUsagePct = hw?.RamUsagePct
+            };
+
+            context.Response.ContentType = "application/json; charset=utf-8";
+            await JsonSerializer.SerializeAsync(context.Response.Body, payload, PulsarJson.Options, context.RequestAborted)
+                .ConfigureAwait(false);
+        });
+
+        app.MapPost("/api/diagnostic/gpu", async context =>
+        {
+            SelectGpuBody? body = await JsonSerializer.DeserializeAsync<SelectGpuBody>(
+                context.Request.Body, PulsarJson.Options, context.RequestAborted).ConfigureAwait(false);
+            if (body is null || string.IsNullOrWhiteSpace(body.GpuId))
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            _telemetry.SelectGpu(body.GpuId);
+            _telemetry.PublishHardwareSample();
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+        });
+
+        app.MapPost("/api/diagnostic/network", async context =>
+        {
+            SelectNetworkBody? body = await JsonSerializer.DeserializeAsync<SelectNetworkBody>(
+                context.Request.Body, PulsarJson.Options, context.RequestAborted).ConfigureAwait(false);
+            if (body is null || string.IsNullOrWhiteSpace(body.AdapterId))
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            _telemetry.SelectNetworkAdapter(body.AdapterId);
+            _telemetry.PublishHardwareSample();
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+        });
+
+        var fileProvider = new PhysicalFileProvider(distDir);
+        app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fileProvider });
+        app.UseStaticFiles(new StaticFileOptions { FileProvider = fileProvider });
+
+        await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        return app;
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        WebApplication? app;
+        lock (_gate)
+        {
+            app = _app;
+            _app = null;
+            _baseUri = null;
+        }
+
+        if (app is not null)
+        {
+            await app.StopAsync(cancellationToken).ConfigureAwait(false);
+            await app.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync().ConfigureAwait(false);
+    }
+}

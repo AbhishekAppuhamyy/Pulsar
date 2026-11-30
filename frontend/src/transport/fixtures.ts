@@ -1,4 +1,4 @@
-﻿export function fixtureLoad(tick: number, seed: number) {
+export function fixtureLoad(tick: number, seed: number) {
   return Math.round(
     42 + 14 * Math.sin(tick * 0.37 + seed) + 10 * Math.cos(tick * 0.81 + seed),
   )

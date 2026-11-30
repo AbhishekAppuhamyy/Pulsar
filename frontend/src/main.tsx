@@ -21,6 +21,15 @@ import './themes.css'
 import { AppearanceSettings } from './AppearanceSettings'
 import { readAppearance, storageKey } from './themes'
 import { sample, type Sample, type Scenario } from './transport/fixtures'
+import {
+  emptySample,
+  metricsDataToSample,
+  PREVIEW_TOKEN_HEADER,
+  readLivePreviewToken,
+  type GpuAdapterOption,
+  type LiveDiagnosticPayload,
+  type NetworkAdapterOption,
+} from './transport/protocol'
 import { Performance } from './Performance'
 import { Player } from './Player'
 
@@ -29,10 +38,17 @@ const start = performance.now()
 function tick() {
   return Math.floor((performance.now() - start) / 1000)
 }
-function initialHistory() {
+function initialFixtureHistory() {
   return Array.from({ length: 60 }, (_, i) => sample(tick() + i - 59))
 }
+function emptyHistory(): (Sample | null)[] {
+  return Array.from({ length: 60 }, () => null)
+}
+
 function App() {
+  const [liveToken] = useState<string | null>(() => readLivePreviewToken())
+  const isLive = liveToken !== null
+
   const slider = useRef<Slider | null>(null)
   const settings = useRef<HTMLDialogElement>(null)
   const [page, setPage] = useState(0)
@@ -55,11 +71,28 @@ function App() {
   const [full, setFull] = useState(!!document.fullscreenElement)
   const [fullError, setFullError] = useState('')
   const reduced = systemReduce || appearance.reduce
-  const [history, setHistory] = useState<(Sample | null)[]>(initialHistory)
+
+  const [history, setHistory] = useState<(Sample | null)[]>(() =>
+    isLive ? emptyHistory() : initialFixtureHistory(),
+  )
+  const [latestSample, setLatestSample] = useState<Sample>(() =>
+    isLive ? emptySample : sample(tick()),
+  )
+  const [computerName, setComputerName] = useState<string>(
+    isLive ? 'Connecting…' : 'PULSAR-DEMO',
+  )
+  const [availableGpus, setAvailableGpus] = useState<GpuAdapterOption[]>([])
+  const [selectedGpuId, setSelectedGpuId] = useState<string | null>(null)
+  const [liveGpuName, setLiveGpuName] = useState<string | null>(null)
+  const [availableNics, setAvailableNics] = useState<NetworkAdapterOption[]>([])
+  const [selectedNicId, setSelectedNicId] = useState<string | null>(null)
+  const [liveConnected, setLiveConnected] = useState(false)
+
   const lastTick = useRef(tick())
-  const lastGood = useRef({ sample: history[59]!, tick: lastTick.current })
+  const lastGoodTick = useRef(tick())
   const [age, setAge] = useState(0)
-  const lost = scenario === 'disconnected'
+  const lost = isLive ? !liveConnected : scenario === 'disconnected'
+
   useEffect(() => {
     const query = matchMedia('(prefers-reduced-motion: reduce)')
     const motion = () => setSystemReduce(query.matches)
@@ -74,14 +107,20 @@ function App() {
       document.removeEventListener('fullscreenchange', fullscreen)
     }
   }, [])
+
+  // Fixture-mode 1 Hz sampler (default browser entry point).
   useEffect(() => {
+    if (isLive) return
     if (hidden || (page !== 0 && !lost)) return
     function update() {
       const t = tick()
       const elapsed = Math.min(60, Math.max(0, t - lastTick.current))
       const point = lost ? null : sample(t, scenario === 'missing')
-      if (point) lastGood.current = { sample: point, tick: t }
-      setAge(t - lastGood.current.tick)
+      if (point) {
+        lastGoodTick.current = t
+        setLatestSample(point)
+      }
+      setAge(t - lastGoodTick.current)
       setHistory((current) => {
         if (elapsed === 0) return [...current.slice(0, -1), point]
         const next = current.slice(elapsed)
@@ -93,7 +132,88 @@ function App() {
     update()
     const id = setInterval(update, 1000)
     return () => clearInterval(id)
-  }, [page, scenario, hidden, lost])
+  }, [isLive, page, scenario, hidden, lost])
+
+  // Live loopback diagnostic preview 1 Hz poller (strictly token-authenticated on 127.0.0.1).
+  useEffect(() => {
+    if (!isLive || !liveToken || hidden) return
+    let cancelled = false
+
+    async function poll() {
+      const t = tick()
+      try {
+        const res = await fetch('/api/diagnostic/telemetry', {
+          cache: 'no-store',
+          headers: { [PREVIEW_TOKEN_HEADER]: liveToken! },
+        })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const payload = (await res.json()) as LiveDiagnosticPayload
+        if (cancelled) return
+
+        setComputerName(payload.computerName)
+        setAvailableGpus(payload.availableGpus)
+        setSelectedGpuId(payload.selectedGpuId)
+        setAvailableNics(payload.availableNetworkAdapters)
+        setSelectedNicId(payload.selectedNetworkAdapterId)
+        setLiveConnected(true)
+
+        const metrics = payload.snapshot?.metrics?.data
+        setLiveGpuName(metrics?.gpu?.name ?? null)
+        const point = metrics ? metricsDataToSample(metrics) : emptySample
+        lastGoodTick.current = t
+        setAge(0)
+        setLatestSample(point)
+        setHistory((current) => [...current.slice(1), point])
+      } catch {
+        if (cancelled) return
+        setLiveConnected(false)
+        setAge(t - lastGoodTick.current)
+        setHistory((current) => [...current.slice(1), null])
+      }
+    }
+
+    void poll()
+    const id = setInterval(() => void poll(), 1000)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [isLive, liveToken, hidden])
+
+  async function selectGpu(gpuId: string) {
+    if (!liveToken) return
+    setSelectedGpuId(gpuId)
+    try {
+      await fetch('/api/diagnostic/gpu', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [PREVIEW_TOKEN_HEADER]: liveToken,
+        },
+        body: JSON.stringify({ gpuId }),
+      })
+    } catch {
+      /* Next poll reflects server state. */
+    }
+  }
+
+  async function selectNetworkAdapter(adapterId: string) {
+    if (!liveToken) return
+    setSelectedNicId(adapterId)
+    try {
+      await fetch('/api/diagnostic/network', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [PREVIEW_TOKEN_HEADER]: liveToken,
+        },
+        body: JSON.stringify({ adapterId }),
+      })
+    } catch {
+      /* Next poll reflects server state. */
+    }
+  }
+
   async function fullscreen() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen()
@@ -103,6 +223,7 @@ function App() {
       setFullError('Fullscreen unavailable in this browser.')
     }
   }
+
   return (
     <main data-reduced={reduced} data-mode={appearance.mode}>
       <header>
@@ -126,11 +247,11 @@ function App() {
         </nav>
         <div className="tools">
           <span className="badge">
-            <FlaskConical />
-            Fixture data
+            {isLive ? <Activity /> : <FlaskConical />}
+            {isLive ? 'Live PC telemetry' : 'Fixture data'}
           </span>
           <button
-            aria-label="Fixture settings"
+            aria-label={isLive ? 'Telemetry settings' : 'Fixture settings'}
             onClick={() => settings.current?.showModal()}
           >
             <Settings2 />
@@ -149,14 +270,20 @@ function App() {
         <div>
           <div className="section-id">
             <i />
-            {page ? 'AUDIO OUTPUT' : 'SYSTEM TELEMETRY'}
+            {page
+              ? isLive
+                ? 'SIMULATED AUDIO (PHASE 5 PENDING)'
+                : 'AUDIO OUTPUT'
+              : isLive
+                ? 'LIVE HARDWARE TELEMETRY'
+                : 'SYSTEM TELEMETRY'}
           </div>
           <h1>{labels[page]}</h1>
         </div>
         <div className="host">
           <Monitor />
           <div>
-            <b>PULSAR-DEMO</b>
+            <b>{computerName}</b>
             <span>
               <i />
               <strong role="status">
@@ -183,14 +310,15 @@ function App() {
           <Performance
             appearance={appearance}
             history={history}
-            latest={lastGood.current.sample}
+            latest={latestSample}
+            gpuName={isLive ? (liveGpuName ?? 'GPU unavailable') : undefined}
             reduced={reduced || hidden || page !== 0}
           />
         </SwiperSlide>
         <SwiperSlide inert={page !== 1}>
           <Player
             appearance={appearance}
-            scenario={scenario}
+            scenario={isLive ? 'normal' : scenario}
             active={!hidden && page === 1}
             reduced={reduced}
           />
@@ -199,7 +327,7 @@ function App() {
       <footer className="deck-footer">
         <span>
           <i />
-          Fixture preview
+          {isLive ? 'Live loopback diagnostic' : 'Fixture preview'}
         </span>
         <div className="pager">
           {labels.map((label, i) => (
@@ -217,7 +345,9 @@ function App() {
       </footer>
       <dialog ref={settings} aria-labelledby="fixture-settings-title">
         <div className="scope-title">
-          <h2 id="fixture-settings-title">Fixture settings</h2>
+          <h2 id="fixture-settings-title">
+            {isLive ? 'Live telemetry settings' : 'Fixture settings'}
+          </h2>
           <button
             aria-label="Close settings"
             onClick={() => settings.current?.close()}
@@ -225,19 +355,54 @@ function App() {
             <X />
           </button>
         </div>
-        <label>
-          Simulated state
-          <select
-            value={scenario}
-            onChange={(e) => setScenario(e.target.value as Scenario)}
-          >
-            <option value="normal">Connected</option>
-            <option value="missing">GPU sensors unavailable</option>
-            <option value="disconnected">Connection interrupted</option>
-            <option value="noAudio">Audio output unavailable</option>
-            <option value="noSession">No media session</option>
-          </select>
-        </label>
+        {isLive ? (
+          <>
+            {availableGpus.length > 0 && (
+              <label>
+                Monitored GPU
+                <select
+                  value={selectedGpuId ?? ''}
+                  onChange={(e) => void selectGpu(e.target.value)}
+                >
+                  {availableGpus.map((gpu) => (
+                    <option key={gpu.id} value={gpu.id}>
+                      {gpu.displayLabel}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {availableNics.length > 0 && (
+              <label>
+                Network adapter
+                <select
+                  value={selectedNicId ?? ''}
+                  onChange={(e) => void selectNetworkAdapter(e.target.value)}
+                >
+                  {availableNics.map((nic) => (
+                    <option key={nic.id} value={nic.id}>
+                      {nic.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </>
+        ) : (
+          <label>
+            Simulated state
+            <select
+              value={scenario}
+              onChange={(e) => setScenario(e.target.value as Scenario)}
+            >
+              <option value="normal">Connected</option>
+              <option value="missing">GPU sensors unavailable</option>
+              <option value="disconnected">Connection interrupted</option>
+              <option value="noAudio">Audio output unavailable</option>
+              <option value="noSession">No media session</option>
+            </select>
+          </label>
+        )}
         <AppearanceSettings value={appearance} change={setAppearance} />
       </dialog>
     </main>
