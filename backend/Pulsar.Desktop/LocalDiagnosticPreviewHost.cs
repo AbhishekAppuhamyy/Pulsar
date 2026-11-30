@@ -17,6 +17,7 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
 
     private sealed record SelectGpuBody(string? GpuId);
     private sealed record SelectNetworkBody(string? AdapterId);
+    private sealed record SelectMediaSessionBody(string? SessionId);
 
     private readonly Lock _gate = new();
     private readonly WindowsTelemetryProvider _telemetry;
@@ -156,6 +157,7 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
         app.MapGet("/api/diagnostic/telemetry", async context =>
         {
             HardwareTelemetrySample? hw = _telemetry.LatestHardwareSample;
+            MediaStateSnapshot mediaState = _telemetry.LatestMediaState;
             Snapshot snapshot = _telemetry.GetSnapshot();
             var payload = new
             {
@@ -168,12 +170,50 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
                 selectedNetworkAdapterId = hw?.SelectedNetworkAdapterId,
                 availableRamBytes = hw?.AvailableRamBytes,
                 ramUsagePct = hw?.RamUsagePct,
-                cpuTemperatureSource = hw?.CpuTemperatureSource ?? "Unavailable"
+                cpuTemperatureSource = hw?.CpuTemperatureSource ?? "Unavailable",
+                availableMediaSessions = mediaState.AvailableSessions,
+                selectedMediaSessionId = mediaState.SelectedSessionId
             };
 
             context.Response.ContentType = "application/json; charset=utf-8";
             await JsonSerializer.SerializeAsync(context.Response.Body, payload, PulsarJson.Options, context.RequestAborted)
                 .ConfigureAwait(false);
+        });
+
+        app.MapPost("/api/diagnostic/media/session", async context =>
+        {
+            SelectMediaSessionBody? body = await JsonSerializer.DeserializeAsync<SelectMediaSessionBody>(
+                context.Request.Body, PulsarJson.Options, context.RequestAborted).ConfigureAwait(false);
+            _telemetry.SelectMediaSession(body?.SessionId);
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+        });
+
+        app.MapPost("/api/diagnostic/media/control", async context =>
+        {
+            ControlMediaRequest? request = await JsonSerializer.DeserializeAsync<ControlMediaRequest>(
+                context.Request.Body, PulsarJson.Options, context.RequestAborted).ConfigureAwait(false);
+            if (request is null
+                || string.IsNullOrWhiteSpace(request.RequestId)
+                || string.IsNullOrWhiteSpace(request.Epoch)
+                || string.IsNullOrWhiteSpace(request.SessionId)
+                || !MediaAction.IsValid(request.Action))
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await JsonSerializer.SerializeAsync(
+                    context.Response.Body,
+                    new ControlMediaResult(request?.RequestId ?? string.Empty, MediaCommandStatus.InvalidRequest),
+                    PulsarJson.Options,
+                    context.RequestAborted).ConfigureAwait(false);
+                return;
+            }
+
+            string status = await _telemetry.ExecuteMediaCommandAsync(request, context.RequestAborted).ConfigureAwait(false);
+            context.Response.ContentType = "application/json; charset=utf-8";
+            await JsonSerializer.SerializeAsync(
+                context.Response.Body,
+                new ControlMediaResult(request.RequestId, status),
+                PulsarJson.Options,
+                context.RequestAborted).ConfigureAwait(false);
         });
 
         app.MapPost("/api/diagnostic/gpu", async context =>

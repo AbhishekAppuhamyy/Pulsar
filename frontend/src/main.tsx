@@ -28,6 +28,9 @@ import {
   readLivePreviewToken,
   type GpuAdapterOption,
   type LiveDiagnosticPayload,
+  type MediaControlAction,
+  type MediaData,
+  type MediaSessionOption,
   type NetworkAdapterOption,
 } from './transport/protocol'
 import { Performance } from './Performance'
@@ -91,6 +94,17 @@ function App() {
   const [liveGpuName, setLiveGpuName] = useState<string | null>(null)
   const [availableNics, setAvailableNics] = useState<NetworkAdapterOption[]>([])
   const [selectedNicId, setSelectedNicId] = useState<string | null>(null)
+  const [liveEpoch, setLiveEpoch] = useState<string | null>(null)
+  const [liveMedia, setLiveMedia] = useState<MediaData | null>(null)
+  const [liveMediaAnchoredAt, setLiveMediaAnchoredAt] = useState(() =>
+    performance.now(),
+  )
+  const [availableMediaSessions, setAvailableMediaSessions] = useState<
+    MediaSessionOption[]
+  >([])
+  const [selectedMediaSessionId, setSelectedMediaSessionId] = useState<
+    string | null
+  >(null)
   const [liveConnected, setLiveConnected] = useState(false)
 
   const lastTick = useRef(tick())
@@ -160,6 +174,11 @@ function App() {
         setSelectedGpuId(payload.selectedGpuId)
         setAvailableNics(payload.availableNetworkAdapters)
         setSelectedNicId(payload.selectedNetworkAdapterId)
+        setLiveEpoch(payload.snapshot?.epoch ?? null)
+        setLiveMedia(payload.snapshot?.media?.data ?? null)
+        setLiveMediaAnchoredAt(performance.now())
+        setAvailableMediaSessions(payload.availableMediaSessions ?? [])
+        setSelectedMediaSessionId(payload.selectedMediaSessionId ?? null)
         setLiveConnected(true)
 
         const metrics = payload.snapshot?.metrics?.data
@@ -216,6 +235,48 @@ function App() {
       })
     } catch {
       /* Next poll reflects server state. */
+    }
+  }
+
+  async function selectMediaSession(sessionId: string) {
+    if (!liveToken) return
+    setSelectedMediaSessionId(sessionId === 'auto' ? null : sessionId)
+    try {
+      await fetch('/api/diagnostic/media/session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [PREVIEW_TOKEN_HEADER]: liveToken,
+        },
+        body: JSON.stringify({ sessionId }),
+      })
+    } catch {
+      /* Next poll reflects server state. */
+    }
+  }
+
+  async function controlLiveMedia(action: MediaControlAction) {
+    if (!liveToken || !liveEpoch || !liveMedia?.sessionId) return
+    const requestId =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : String(Date.now())
+    try {
+      await fetch('/api/diagnostic/media/control', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [PREVIEW_TOKEN_HEADER]: liveToken,
+        },
+        body: JSON.stringify({
+          requestId,
+          epoch: liveEpoch,
+          sessionId: liveMedia.sessionId,
+          action,
+        }),
+      })
+    } catch {
+      /* Next poll reflects authoritative state. */
     }
   }
 
@@ -277,7 +338,7 @@ function App() {
             <i />
             {page
               ? isLive
-                ? 'SIMULATED AUDIO (PHASE 5 PENDING)'
+                ? 'WINDOWS MEDIA SESSION'
                 : 'AUDIO OUTPUT'
               : isLive
                 ? 'LIVE HARDWARE TELEMETRY'
@@ -326,6 +387,16 @@ function App() {
             scenario={isLive ? 'normal' : scenario}
             active={!hidden && page === 1}
             reduced={reduced}
+            liveMedia={
+              isLive
+                ? {
+                    connected: liveConnected,
+                    media: liveMedia,
+                    anchoredAt: liveMediaAnchoredAt,
+                    onControl: (action) => void controlLiveMedia(action),
+                  }
+                : undefined
+            }
           />
         </SwiperSlide>
       </Swiper>
@@ -392,6 +463,20 @@ function App() {
                 </select>
               </label>
             )}
+            <label>
+              Media session
+              <select
+                value={selectedMediaSessionId ?? 'auto'}
+                onChange={(e) => void selectMediaSession(e.target.value)}
+              >
+                <option value="auto">Auto (active Windows session)</option>
+                {availableMediaSessions.map((session) => (
+                  <option key={session.sessionId} value={session.sessionId}>
+                    {session.displayLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
           </>
         ) : (
           <label>

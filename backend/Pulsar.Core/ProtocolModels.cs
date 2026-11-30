@@ -41,7 +41,8 @@ public sealed record MediaData(
     bool CanPrevious,
     bool CanPlay,
     bool CanPause,
-    bool CanNext);
+    bool CanNext,
+    string? Album = null);
 
 public sealed record SpectrumFrameData(string State, int[] Bands);
 

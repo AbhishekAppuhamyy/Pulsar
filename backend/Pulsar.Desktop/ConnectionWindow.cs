@@ -83,7 +83,7 @@ public sealed class ConnectionWindow : Window
         _telemetry = telemetry;
         _previewHost = new LocalDiagnosticPreviewHost(telemetry);
 
-        Title = "Pulsar · Desktop Connection & Telemetry Manager (Phase 4)";
+        Title = "Pulsar · Desktop Connection, Telemetry & Media Manager (Phase 5)";
         Width = 840;
         Height = 700;
         MinWidth = 720;
@@ -570,12 +570,18 @@ public sealed class ConnectionWindow : Window
         string ramTotal = m.Ram.TotalBytes.HasValue ? $"{m.Ram.TotalBytes.Value / (1024.0 * 1024.0 * 1024.0):F2} GiB" : "N/A";
         string ramPct = sample.RamUsagePct.HasValue ? $"{sample.RamUsagePct.Value:F1}%" : "N/A";
 
+        MediaData media = _telemetry.LatestMediaState.Media;
+        string mediaLine = media.Availability == MediaAvailability.Available
+            ? $"{media.SourceApp ?? "Unknown"} · {media.Title ?? "No title"} — {media.Artist ?? "Unknown artist"} ({media.Playback})"
+            : media.Availability;
+
         _telemetrySummaryText.Text =
             $"Computer:   {_telemetry.ComputerName} (NVML fallback: {(_telemetry.IsNvmlAvailable ? "Available" : "Unavailable")})\n" +
             $"CPU:        {(m.Cpu.UsagePct.HasValue ? $"{m.Cpu.UsagePct.Value:F1}%" : "N/A")} · Temp: {cpuTemp} [{sample.CpuTemperatureSource}]\n" +
             $"GPU:        {m.Gpu.Name ?? "Unavailable"} · Load: {gpuLoad} · Temp: {gpuTemp}\n" +
             $"RAM:        {ramPct} ({ramUsed} used / {ramAvail} available / {ramTotal} total)\n" +
             $"Network:    {m.Network.AdapterName ?? "Unavailable"} · Down: {FormatRate(m.Network.RxBytesPerSec)} · Up: {FormatRate(m.Network.TxBytesPerSec)}\n" +
+            $"Media:      {mediaLine}\n" +
             $"SampledAt:  {sample.SampledAt.ToLocalTime():HH:mm:ss}";
 
         StreamEnvelope<MetricsData>? envelope = _telemetry.LatestMetrics;

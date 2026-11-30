@@ -33,6 +33,13 @@ internal static class Program
             return 0;
         }
 
+        if (args is ["--media-check", var mediaOutput])
+        {
+            string report = Task.Run(RunMediaCheckAsync).GetAwaiter().GetResult();
+            File.WriteAllText(mediaOutput, report, Encoding.UTF8);
+            return 0;
+        }
+
         if (args is ["--live-preview"])
         {
             return Task.Run(RunLivePreviewCliAsync).GetAwaiter().GetResult();
@@ -64,6 +71,28 @@ internal static class Program
         {
             telemetryProvider.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
+    }
+
+    private static async Task<string> RunMediaCheckAsync()
+    {
+        await using var provider = new WindowsTelemetryProvider();
+        await provider.InitializeMediaAsync().ConfigureAwait(false);
+        MediaStateSnapshot state = await provider.RefreshMediaAsync().ConfigureAwait(false);
+        var sb = new StringBuilder();
+        sb.AppendLine($"Availability: {state.Media.Availability}");
+        sb.AppendLine($"SelectedSessionId: {state.SelectedSessionId ?? "none"}");
+        sb.AppendLine($"SourceApp: {state.Media.SourceApp ?? "none"}");
+        sb.AppendLine($"Title: {state.Media.Title ?? "none"}");
+        sb.AppendLine($"Artist: {state.Media.Artist ?? "none"}");
+        sb.AppendLine($"Album: {state.Media.Album ?? "none"}");
+        sb.AppendLine($"Playback: {state.Media.Playback}");
+        sb.AppendLine($"PositionMs: {state.Media.PositionMs?.ToString() ?? "null"} / DurationMs: {state.Media.DurationMs?.ToString() ?? "null"}");
+        sb.AppendLine($"Capabilities: prev={state.Media.CanPrevious} play={state.Media.CanPlay} pause={state.Media.CanPause} next={state.Media.CanNext}");
+        sb.AppendLine($"AvailableSessions ({state.AvailableSessions.Count}):");
+        foreach (MediaSessionSummary s in state.AvailableSessions)
+            sb.AppendLine($"  - [{s.SessionId}] {s.DisplayLabel}");
+        sb.AppendLine($"LatestMediaEnvelope: {JsonSerializer.Serialize(provider.LatestMedia, PulsarJson.Options)}");
+        return sb.ToString();
     }
 
     private static async Task<int> RunLivePreviewCliAsync()

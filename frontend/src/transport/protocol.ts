@@ -25,6 +25,36 @@ export interface MetricsData {
   unavailable: Record<string, string>
 }
 
+export interface MediaData {
+  availability: 'available' | 'noSession' | 'unavailable'
+  sessionId: string | null
+  title: string | null
+  artist: string | null
+  album?: string | null
+  sourceApp: string | null
+  playback: 'playing' | 'paused' | 'stopped' | 'unknown'
+  positionMs: number | null
+  durationMs: number | null
+  rate: number | null
+  canPrevious: boolean
+  canPlay: boolean
+  canPause: boolean
+  canNext: boolean
+}
+
+export type MediaControlAction = 'previous' | 'play' | 'pause' | 'next'
+
+export interface MediaSessionOption {
+  sessionId: string
+  sourceAppId: string
+  sourceAppLabel: string
+  title: string | null
+  artist: string | null
+  playback: string
+  isCurrent: boolean
+  displayLabel: string
+}
+
 export interface GpuAdapterOption {
   id: string
   name: string
@@ -45,6 +75,7 @@ export interface LiveDiagnosticPayload {
     epoch: string
     computerName: string
     metrics: StreamEnvelope<MetricsData> | null
+    media: StreamEnvelope<MediaData> | null
   }
   availableGpus: GpuAdapterOption[]
   selectedGpuId: string | null
@@ -52,6 +83,9 @@ export interface LiveDiagnosticPayload {
   selectedNetworkAdapterId: string | null
   availableRamBytes: number | null
   ramUsagePct: number | null
+  cpuTemperatureSource?: string
+  availableMediaSessions?: MediaSessionOption[]
+  selectedMediaSessionId?: string | null
 }
 
 export const PREVIEW_TOKEN_HEADER = 'X-Pulsar-Preview-Token'

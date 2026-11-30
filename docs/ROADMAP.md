@@ -8,6 +8,7 @@
 - **Phase 2 / 2.1 / 2.2 · Fixture dashboard, cockpit/VFD redesign and multi-style theme engine** — Loopback fixture dashboard with 6 Performance styles, 5 Now Playing styles and persistent appearance controls ([Phase 2.2 report](PHASE2.2.md)).
 - **Phase 3 · Secure connection infrastructure** — Desktop-side embedded ASP.NET Core / SignalR host, TLS certificate lifecycle, single-use QR pairing, desktop confirmation, DPAPI grant storage, access tickets, rate limiting and live revocation ([Phase 3 report](PHASE3.md)). Physical Android pairing and certificate-pinning gates remain open until Phase 8.
 - **Phase 4 / 4.1 · Real hardware telemetry & sensor compatibility** — Live 1 Hz Windows CPU (including read-only ASUS `ATKACPI` standard-user CPU temperature fallback), multi-GPU (LibreHardwareMonitor + NVML fallback), `GlobalMemoryStatusEx` physical RAM and physical LAN throughput providers connected to SignalR, WPF Live Telemetry and the loopback-only live graphical preview ([Phase 4 report](PHASE4.md), [Phase 4.1 report](PHASE4.1.md)).
+- **Phase 5 · Windows media integration** — Live Windows GSMTC session discovery, metadata/album/timeline projection, capability-aware Play/Pause/Prev/Next controls and multi-session selection connected to SignalR and the Now Playing live preview across all 5 music styles ([Phase 5 report](PHASE5.md)). Audio visualization remains explicitly unavailable in live mode until Phase 6.
 
 | Phase | Work | Exit criteria |
 | --- | --- | --- |
