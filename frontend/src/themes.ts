@@ -28,6 +28,14 @@ export const performanceStyles = {
     '#FF352F',
     '#FFB020',
   ),
+  defi: preset(
+    'Defi Gauge',
+    '#060C18',
+    '#142238',
+    '#EAF3FF',
+    '#0B66FF',
+    '#38BDF8',
+  ),
   chrono: preset(
     'Sport Chrono',
     '#080808',

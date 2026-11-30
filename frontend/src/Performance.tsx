@@ -82,7 +82,11 @@ function Dial({
   reduced: boolean
 }) {
   const id = useId()
-  const round = style === 'classic' || style === 'jdm' || style === 'chrono'
+  const round =
+    style === 'classic' ||
+    style === 'jdm' ||
+    style === 'defi' ||
+    style === 'chrono'
   const path =
     style === 'cyber'
       ? 'M18 121 L18 70 L55 33 H144 L183 70 V121'
@@ -108,8 +112,8 @@ function Dial({
       return
     }
     const animation = animate(displayed.current, value, {
-      duration: 0.25,
-      ease: 'easeOut',
+      duration: 0.38,
+      ease: [0.22, 1, 0.36, 1],
       onUpdate: draw,
     })
     return () => animation.stop()
@@ -130,7 +134,9 @@ function Dial({
           { '--dial-gradient': 'url(#' + id + '-paint)' } as React.CSSProperties
         }
         viewBox={
-          style === 'jdm' || style === 'chrono' ? '0 0 200 192' : '0 0 200 157'
+          style === 'jdm' || style === 'defi' || style === 'chrono'
+            ? '0 0 200 192'
+            : '0 0 200 157'
         }
         role="img"
         aria-label={
@@ -150,6 +156,19 @@ function Dial({
             <stop stopColor="var(--theme-accent)" />
             <stop offset="1" stopColor="var(--theme-highlight)" />
           </linearGradient>
+          {style === 'defi' && (
+            <>
+              <radialGradient id={id + '-defi-face'} cx="50%" cy="44%" r="58%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="72%" stopColor="#F1F6FD" />
+                <stop offset="100%" stopColor="#D7E5F7" />
+              </radialGradient>
+              <linearGradient id={id + '-defi-lens'} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.62" />
+                <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              </linearGradient>
+            </>
+          )}
           <clipPath id={id + '-segments'}>
             {Array.from({ length: 24 }, (_, i) => (
               <rect key={i} x={12 + i * 7.4} y="97" width="5.6" height="24" />
@@ -161,7 +180,26 @@ function Dial({
             {style !== 'classic' && (
               <g className="bezel">
                 <circle cx="100" cy="97" r="93" />
-                <circle cx="100" cy="97" r="89" />
+                <circle
+                  cx="100"
+                  cy="97"
+                  r="89"
+                  style={
+                    style === 'defi'
+                      ? { fill: 'url(#' + id + '-defi-face)' }
+                      : undefined
+                  }
+                />
+                {style === 'defi' && (
+                  <>
+                    <circle cx="100" cy="97" r="85" className="defi-ring" />
+                    <path
+                      className="lens-glare"
+                      d="M 38 45 A 78 78 0 0 1 162 45 Q 100 68 38 45 Z"
+                      style={{ fill: 'url(#' + id + '-defi-lens)' }}
+                    />
+                  </>
+                )}
                 {style === 'chrono' && (
                   <circle cx="100" cy="97" r="49" className="inner-ring" />
                 )}

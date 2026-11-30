@@ -1,6 +1,7 @@
 ﻿import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { Performance } from './Performance'
+import { defaults } from './themes'
 import { sample } from './transport/fixtures'
 
 it.each([
@@ -22,4 +23,20 @@ it('keeps missing GPU readings neutral alongside a hot CPU', () => {
   expect(html).toContain('class="temperature" data-level="critical"')
   expect(html).toContain('class="temperature" data-level="unavailable"')
   expect(html).toContain('data-level="unavailable" class="face"')
+})
+
+it('renders the Defi Gauge style with white dial face, blue ring and lens glare', () => {
+  const latest = sample(0)
+  const html = renderToStaticMarkup(
+    <Performance
+      appearance={{ ...defaults, performance: 'defi' }}
+      history={[latest]}
+      latest={latest}
+      reduced
+    />,
+  )
+  expect(html).toContain('data-style="defi"')
+  expect(html).toContain('class="defi-ring"')
+  expect(html).toContain('class="lens-glare"')
+  expect(html).toContain('-defi-face')
 })

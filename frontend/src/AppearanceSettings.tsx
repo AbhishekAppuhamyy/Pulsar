@@ -7,6 +7,21 @@
 } from './themes'
 
 function Preview({ id }: { id: string }) {
+  if (id === 'defi')
+    return (
+      <svg viewBox="0 0 64 28" aria-hidden="true">
+        <g transform="translate(32 21)">
+          <circle cx="0" cy="-4" r="14" fill="#F4F8FE" stroke="#0B66FF" strokeWidth="2" />
+          <path
+            d="M-11 0 A11 11 0 1 1 11 0"
+            stroke="#0B3B8C"
+            fill="none"
+            strokeDasharray="2 1.2"
+          />
+          <path d="M0 -3 L7 -12" stroke="#0B66FF" strokeWidth="2.2" />
+        </g>
+      </svg>
+    )
   if (['classic', 'jdm', 'chrono', 'analog'].includes(id))
     return (
       <svg viewBox="0 0 64 28" aria-hidden="true">
