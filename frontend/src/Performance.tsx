@@ -385,8 +385,11 @@ export const Performance = memo(function Performance({
   latest: Sample
   reduced: boolean
 }) {
-  const usage = (latest.used / latest.total) * 100
-  const pct = Math.round(usage)
+  const usage =
+    latest.used !== null && latest.total !== null && latest.total > 0
+      ? (latest.used / latest.total) * 100
+      : null
+  const pct = usage === null ? null : Math.round(usage)
   return (
     <div
       className="performance"
@@ -419,11 +422,14 @@ export const Performance = memo(function Performance({
               <MemoryStick />
               Physical memory
             </h2>
-            <strong>{pct}%</strong>
+            <strong>{pct === null ? '—' : pct + '%'}</strong>
           </div>
           <div className="segments" aria-hidden="true">
             {Array.from({ length: 40 }, (_, i) => (
-              <i key={i} className={i < Math.round(pct * 0.4) ? 'lit' : ''} />
+              <i
+                key={i}
+                className={pct !== null && i < Math.round(pct * 0.4) ? 'lit' : ''}
+              />
             ))}
           </div>
           <div className="capacity-scale" aria-hidden="true">
@@ -432,8 +438,15 @@ export const Performance = memo(function Performance({
             <span>100%</span>
           </div>
           <div className="ram-caption">
-            <b>{mono(latest.used / 1024 ** 3)} GiB</b> used <span>/</span>{' '}
-            {latest.total / 1024 ** 3} GiB total
+            <b>
+              {latest.used === null
+                ? '—'
+                : mono(latest.used / 1024 ** 3) + ' GiB'}
+            </b>{' '}
+            used <span>/</span>{' '}
+            {latest.total === null
+              ? '—'
+              : mono(latest.total / 1024 ** 3) + ' GiB total'}
           </div>
         </article>
       </div>

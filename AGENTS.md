@@ -1,6 +1,6 @@
 # Working on Pulsar
 
-Pulsar pairs a Windows monitor and media controller with a local Android dashboard. Phases 1, 2, 2.1, 2.2 (fixture UI and multi-style theme engine) and Phase 3 (desktop-side secure connection infrastructure) are implemented. Android Studio and SDK upgrades remain deferred until Phase 8. Keep the browser entry point fixture-only. Phase 4 (real hardware telemetry) requires separate approval.
+Pulsar pairs a Windows monitor and media controller with a local Android dashboard. Phases 1, 2, 2.1, 2.2 (fixture UI and multi-style theme engine), Phase 3 (desktop-side secure connection infrastructure) and Phase 4 (real Windows hardware telemetry) are implemented. Android Studio and SDK upgrades remain deferred until Phase 8. Keep the browser entry point fixture-only. Phase 5 (Windows media integration) requires separate approval.
 
 ## Repository conventions
 

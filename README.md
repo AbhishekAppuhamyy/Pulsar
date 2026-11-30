@@ -5,7 +5,7 @@
 
 ## V1 status
 
-Phase 2.2 provides the loopback fixture dashboard and multi-style theme engine. Phase 3 implements the desktop-side secure connection infrastructure: embedded ASP.NET Core / SignalR host inside WPF, per-user non-exportable TLS leaf certificates, time-limited single-use QR pairing, desktop confirmation, DPAPI-protected device grants, opaque access tickets, rate limiting and immediate device revocation. Production LAN listening starts only after explicit user action in the WPF Connection Manager.
+Phase 2.2 provides the loopback fixture dashboard and multi-style theme engine. Phase 3 implements the desktop-side secure connection infrastructure (embedded ASP.NET Core / SignalR host inside WPF, per-user non-exportable TLS leaf certificates, single-use QR pairing, desktop confirmation, DPAPI-protected grants, access tickets, rate limiting and live revocation). Phase 4 connects real 1 Hz Windows hardware telemetry (CPU, multi-GPU with NVML fallback, `GlobalMemoryStatusEx` RAM and physical LAN throughput) to the SignalR hub and WPF Live Telemetry tab. Production LAN listening starts only after explicit user action in the WPF Connection Manager.
 
 From the repository root in PowerShell:
 

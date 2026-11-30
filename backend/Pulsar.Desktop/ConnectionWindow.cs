@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Net.NetworkInformation;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -13,6 +14,7 @@ public sealed class ConnectionWindow : Window
 {
     private readonly PulsarServerHost _host;
     private readonly WindowsCertificateStore _certStore;
+    private readonly WindowsTelemetryProvider _telemetry;
     private readonly DispatcherTimer _uiTimer;
 
     private readonly ComboBox _interfaceCombo = new() { MinWidth = 360, Margin = new Thickness(0, 0, 8, 0) };
@@ -49,24 +51,42 @@ public sealed class ConnectionWindow : Window
 
     private readonly StackPanel _devicesListPanel = new();
 
+    private readonly ComboBox _gpuCombo = new() { MinWidth = 340, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly ComboBox _netAdapterCombo = new() { MinWidth = 260, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly TextBlock _telemetrySummaryText = new() { TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), Margin = new Thickness(0, 10, 0, 8) };
+    private readonly TextBox _telemetryEnvelopeBox = new()
+    {
+        IsReadOnly = true,
+        TextWrapping = TextWrapping.Wrap,
+        Height = 160,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        FontFamily = new FontFamily("Consolas")
+    };
+    private bool _updatingSelectors;
+
     private IReadOnlyList<LanInterfaceCandidate> _interfaces = Array.Empty<LanInterfaceCandidate>();
     private LanInterfaceCandidate? _activeInterface;
     private TlsCertificateBundle? _activeCert;
     private string? _pendingDeviceId;
 
-    public ConnectionWindow(PulsarServerHost host, WindowsCertificateStore certStore)
+    public ConnectionWindow(
+        PulsarServerHost host,
+        WindowsCertificateStore certStore,
+        WindowsTelemetryProvider telemetry)
     {
         _host = host;
         _certStore = certStore;
+        _telemetry = telemetry;
 
-        Title = "Pulsar · Desktop Connection Manager (Phase 3)";
-        Width = 820;
-        Height = 680;
-        MinWidth = 700;
-        MinHeight = 540;
+        Title = "Pulsar · Desktop Connection & Telemetry Manager (Phase 4)";
+        Width = 840;
+        Height = 700;
+        MinWidth = 720;
+        MinHeight = 560;
 
         var tabs = new TabControl { Margin = new Thickness(12) };
         tabs.Items.Add(new TabItem { Header = "Connection & Pairing", Content = BuildConnectionTab() });
+        tabs.Items.Add(new TabItem { Header = "Live Telemetry", Content = BuildTelemetryTab() });
         tabs.Items.Add(new TabItem { Header = "Paired Devices", Content = BuildDevicesTab() });
         tabs.Items.Add(new TabItem { Header = "Provider Diagnostics", Content = BuildDiagnosticsTab() });
         Content = tabs;
@@ -76,11 +96,16 @@ public sealed class ConnectionWindow : Window
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
 
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _uiTimer.Tick += (_, _) => RefreshSecurityUi();
+        _uiTimer.Tick += (_, _) =>
+        {
+            RefreshSecurityUi();
+            RefreshTelemetryUi();
+        };
         _uiTimer.Start();
 
         RefreshInterfaces();
         RefreshSecurityUi();
+        RefreshTelemetryUi();
     }
 
     private UIElement BuildConnectionTab()
@@ -144,6 +169,51 @@ public sealed class ConnectionWindow : Window
         _copyQrButton.Click += (_, _) => CopyQrPayload();
         _approveButton.Click += (_, _) => ApprovePending();
         _denyButton.Click += (_, _) => DenyPending();
+
+        return new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    private UIElement BuildTelemetryTab()
+    {
+        var root = new StackPanel { Margin = new Thickness(12) };
+        root.Children.Add(new TextBlock
+        {
+            Text = "Live Hardware Telemetry · Local Desktop Diagnostic (1 Hz · Real Windows Sensors)",
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 14,
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+
+        var gpuRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        gpuRow.Children.Add(new TextBlock { Text = "Monitored GPU:", Width = 120, VerticalAlignment = VerticalAlignment.Center });
+        _gpuCombo.DisplayMemberPath = nameof(GpuAdapterInfo.DisplayLabel);
+        _gpuCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_updatingSelectors && _gpuCombo.SelectedItem is GpuAdapterInfo gpu)
+                _telemetry.SelectGpu(gpu.Id);
+        };
+        gpuRow.Children.Add(_gpuCombo);
+        root.Children.Add(gpuRow);
+
+        var netRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        netRow.Children.Add(new TextBlock { Text = "Network Adapter:", Width = 120, VerticalAlignment = VerticalAlignment.Center });
+        _netAdapterCombo.DisplayMemberPath = nameof(NetworkAdapterInfo.Name);
+        _netAdapterCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_updatingSelectors && _netAdapterCombo.SelectedItem is NetworkAdapterInfo nic)
+                _telemetry.SelectNetworkAdapter(nic.Id);
+        };
+        netRow.Children.Add(_netAdapterCombo);
+        root.Children.Add(netRow);
+
+        root.Children.Add(_telemetrySummaryText);
+        root.Children.Add(new TextBlock
+        {
+            Text = "Latest V1 MetricsUpdated Wire Envelope (SignalR Payload):",
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 6, 0, 4)
+        });
+        root.Children.Add(_telemetryEnvelopeBox);
 
         return new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
@@ -228,7 +298,7 @@ public sealed class ConnectionWindow : Window
                 port,
                 selected.PrefixLength,
                 _activeCert,
-                EnableFixtureTicker: true);
+                EnableFixtureTicker: false);
 
             await _host.StartAsync(options);
             _activeInterface = selected;
@@ -284,7 +354,7 @@ public sealed class ConnectionWindow : Window
                     port,
                     target.PrefixLength,
                     _activeCert,
-                    EnableFixtureTicker: true));
+                    EnableFixtureTicker: false));
                 _activeInterface = target;
             }
         }
@@ -449,6 +519,64 @@ public sealed class ConnectionWindow : Window
             });
             _devicesListPanel.Children.Add(row);
         }
+    }
+
+    private void RefreshTelemetryUi()
+    {
+        HardwareTelemetrySample? sample = _telemetry.LatestHardwareSample;
+        if (sample is null)
+            return;
+
+        _updatingSelectors = true;
+        try
+        {
+            _gpuCombo.ItemsSource = sample.AvailableGpus;
+            _gpuCombo.SelectedItem = sample.AvailableGpus.FirstOrDefault(g =>
+                string.Equals(g.Id, sample.SelectedGpuId, StringComparison.Ordinal));
+
+            _netAdapterCombo.ItemsSource = sample.AvailableNetworkAdapters;
+            _netAdapterCombo.SelectedItem = sample.AvailableNetworkAdapters.FirstOrDefault(n =>
+                string.Equals(n.Id, sample.SelectedNetworkAdapterId, StringComparison.Ordinal));
+        }
+        finally
+        {
+            _updatingSelectors = false;
+        }
+
+        MetricsData m = sample.Metrics;
+        string cpuTemp = m.Cpu.TempC.HasValue
+            ? $"{m.Cpu.TempC.Value:F1} °C"
+            : $"N/A ({m.Unavailable.GetValueOrDefault("cpu.tempC", UnavailableReason.NoReading)})";
+        string gpuLoad = m.Gpu.UsagePct.HasValue ? $"{m.Gpu.UsagePct.Value:F1}%" : "N/A";
+        string gpuTemp = m.Gpu.TempC.HasValue
+            ? $"{m.Gpu.TempC.Value:F1} °C"
+            : $"N/A ({m.Unavailable.GetValueOrDefault("gpu.tempC", UnavailableReason.NoReading)})";
+        string ramUsed = m.Ram.UsedBytes.HasValue ? $"{m.Ram.UsedBytes.Value / (1024.0 * 1024.0 * 1024.0):F2} GiB" : "N/A";
+        string ramAvail = sample.AvailableRamBytes.HasValue ? $"{sample.AvailableRamBytes.Value / (1024.0 * 1024.0 * 1024.0):F2} GiB" : "N/A";
+        string ramTotal = m.Ram.TotalBytes.HasValue ? $"{m.Ram.TotalBytes.Value / (1024.0 * 1024.0 * 1024.0):F2} GiB" : "N/A";
+        string ramPct = sample.RamUsagePct.HasValue ? $"{sample.RamUsagePct.Value:F1}%" : "N/A";
+
+        _telemetrySummaryText.Text =
+            $"Computer:   {_telemetry.ComputerName} (NVML fallback: {(_telemetry.IsNvmlAvailable ? "Available" : "Unavailable")})\n" +
+            $"CPU:        {(m.Cpu.UsagePct.HasValue ? $"{m.Cpu.UsagePct.Value:F1}%" : "N/A")} · Temp: {cpuTemp}\n" +
+            $"GPU:        {m.Gpu.Name ?? "Unavailable"} · Load: {gpuLoad} · Temp: {gpuTemp}\n" +
+            $"RAM:        {ramPct} ({ramUsed} used / {ramAvail} available / {ramTotal} total)\n" +
+            $"Network:    {m.Network.AdapterName ?? "Unavailable"} · Down: {FormatRate(m.Network.RxBytesPerSec)} · Up: {FormatRate(m.Network.TxBytesPerSec)}\n" +
+            $"SampledAt:  {sample.SampledAt.ToLocalTime():HH:mm:ss}";
+
+        StreamEnvelope<MetricsData>? envelope = _telemetry.LatestMetrics;
+        _telemetryEnvelopeBox.Text = envelope is not null
+            ? JsonSerializer.Serialize(envelope, PulsarJson.Options)
+            : string.Empty;
+    }
+
+    private static string FormatRate(double? bytesPerSec)
+    {
+        if (!bytesPerSec.HasValue) return "N/A";
+        double v = bytesPerSec.Value;
+        if (v >= 1024 * 1024) return $"{v / (1024 * 1024):F2} MB/s";
+        if (v >= 1024) return $"{v / 1024:F1} KB/s";
+        return $"{v:F0} B/s";
     }
 
     protected override void OnClosing(CancelEventArgs e)

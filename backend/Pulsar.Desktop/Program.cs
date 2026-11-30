@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.IO;
+using System.Text;
+using System.Text.Json;
 using System.Windows;
 using Pulsar.Core;
 using Pulsar.Server;
@@ -30,14 +33,96 @@ internal static class Program
             return 0;
         }
 
+        if (args is ["--telemetry-check", var secondsArg, var telemetryOutput]
+            && int.TryParse(secondsArg, out int seconds)
+            && seconds is >= 1 and <= 60)
+        {
+            string report = Task.Run(() => RunTelemetryCheckAsync(seconds)).GetAwaiter().GetResult();
+            File.WriteAllText(telemetryOutput, report, Encoding.UTF8);
+            return 0;
+        }
+
         var grantStore = new DpapiDeviceGrantStore();
         var identityStore = new FileHostIdentityStore();
-        var dataProvider = new DeterministicFixtureProvider();
-        using var host = new PulsarServerHostWrapper(grantStore, identityStore, dataProvider);
-        var certStore = new WindowsCertificateStore();
+        var telemetryProvider = new WindowsTelemetryProvider();
+        telemetryProvider.Start();
 
-        var window = new ConnectionWindow(host.Host, certStore);
-        return new Application().Run(window);
+        try
+        {
+            using var host = new PulsarServerHostWrapper(grantStore, identityStore, telemetryProvider);
+            var certStore = new WindowsCertificateStore();
+
+            var window = new ConnectionWindow(host.Host, certStore, telemetryProvider);
+            return new Application().Run(window);
+        }
+        finally
+        {
+            telemetryProvider.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private static async Task<string> RunTelemetryCheckAsync(int seconds)
+    {
+        var sb = new StringBuilder();
+        using Process proc = Process.GetCurrentProcess();
+        TimeSpan cpuStart = proc.TotalProcessorTime;
+        var sw = Stopwatch.StartNew();
+
+        await using var provider = new WindowsTelemetryProvider();
+        sb.AppendLine($"ComputerName: {provider.ComputerName}");
+        sb.AppendLine($"NvmlAvailable: {provider.IsNvmlAvailable}");
+
+        HardwareTelemetrySample? last = null;
+        for (int i = 0; i < seconds; i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            last = provider.PublishHardwareSample();
+            MetricsData m = last.Metrics;
+            sb.AppendLine(
+                $"Sample {i + 1}: CPU={Fmt(m.Cpu.UsagePct, "%")} Temp={Fmt(m.Cpu.TempC, "C")} | " +
+                $"GPU={m.Gpu.Name ?? "none"} Load={Fmt(m.Gpu.UsagePct, "%")} Temp={Fmt(m.Gpu.TempC, "C")} | " +
+                $"RAM={FmtBytes(m.Ram.UsedBytes)}/{FmtBytes(m.Ram.TotalBytes)} ({Fmt(last.RamUsagePct, "%")}, avail {FmtBytes(last.AvailableRamBytes)}) | " +
+                $"NET={m.Network.AdapterName ?? "none"} RX={FmtRate(m.Network.RxBytesPerSec)} TX={FmtRate(m.Network.TxBytesPerSec)}");
+        }
+
+        if (last is not null)
+        {
+            sb.AppendLine($"DetectedGpus ({last.AvailableGpus.Count}):");
+            foreach (GpuAdapterInfo gpu in last.AvailableGpus)
+                sb.AppendLine($"  - [{gpu.Id}] {gpu.DisplayLabel}");
+
+            sb.AppendLine($"DetectedNetworkAdapters ({last.AvailableNetworkAdapters.Count}):");
+            foreach (NetworkAdapterInfo nic in last.AvailableNetworkAdapters)
+                sb.AppendLine($"  - [{nic.Id}] {nic.Name}");
+
+            sb.AppendLine($"Unavailable: {JsonSerializer.Serialize(last.Metrics.Unavailable, PulsarJson.Options)}");
+            sb.AppendLine($"LatestEnvelope: {JsonSerializer.Serialize(provider.LatestMetrics, PulsarJson.Options)}");
+        }
+
+        proc.Refresh();
+        double elapsedSec = sw.Elapsed.TotalSeconds;
+        double cpuDeltaSec = (proc.TotalProcessorTime - cpuStart).TotalSeconds;
+        double meanHostCpuPct = elapsedSec > 0 ? (cpuDeltaSec / (elapsedSec * Environment.ProcessorCount)) * 100.0 : 0.0;
+        double privateMb = proc.PrivateMemorySize64 / (1024.0 * 1024.0);
+        double workingSetMb = proc.WorkingSet64 / (1024.0 * 1024.0);
+        sb.AppendLine($"ResourceFootprint: MeanHostCpu={meanHostCpuPct:F2}% PrivateMem={privateMb:F1} MiB WorkingSet={workingSetMb:F1} MiB");
+
+        return sb.ToString();
+    }
+
+    private static string Fmt(double? value, string unit) =>
+        value.HasValue ? $"{value.Value:F1}{unit}" : "N/A";
+
+    private static string FmtBytes(long? bytes) =>
+        bytes.HasValue ? $"{bytes.Value / (1024.0 * 1024.0 * 1024.0):F2} GiB" : "N/A";
+
+    private static string FmtRate(double? bytesPerSec)
+    {
+        if (!bytesPerSec.HasValue) return "N/A";
+        double v = bytesPerSec.Value;
+        if (v >= 1024 * 1024) return $"{v / (1024 * 1024):F2} MB/s";
+        if (v >= 1024) return $"{v / 1024:F1} KB/s";
+        return $"{v:F0} B/s";
     }
 
     private sealed class PulsarServerHostWrapper : IDisposable

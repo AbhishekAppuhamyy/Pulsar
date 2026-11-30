@@ -11,8 +11,19 @@ export type Scenario =
   | 'noSession'
   | 'noAudio'
 
+export interface Sample {
+  cpu: number | null
+  gpu: number | null
+  cpuTemp: number | null
+  gpuTemp: number | null
+  used: number | null
+  total: number | null
+  down: number | null
+  up: number | null
+}
+
 const GiB = 1024 ** 3
-export function sample(tick: number, missing = false) {
+export function sample(tick: number, missing = false): Sample {
   const burst = Math.max(0, Math.sin(tick * 0.42) * Math.cos(tick * 0.17))
   return {
     cpu: fixtureLoad(tick, 0),
@@ -27,7 +38,6 @@ export function sample(tick: number, missing = false) {
     up: (0.3 + fixtureLoad(tick, 4) / 150 + burst * 1.1) * 1024 ** 2,
   }
 }
-export type Sample = ReturnType<typeof sample>
 
 export function fixtureBands(tick: number) {
   return Array.from({ length: 24 }, (_, i) => {
