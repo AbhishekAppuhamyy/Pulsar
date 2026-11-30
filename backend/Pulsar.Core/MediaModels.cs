@@ -156,3 +156,78 @@ public static class MediaTimelineHelper
         return raw;
     }
 }
+
+/// <summary>
+/// Maps live Windows media sessions (identified by stable SourceAppUserModelId + per-app index)
+/// to persistent opaque UUID session IDs across WinRT RCW wrapper recreations, pruning closed sessions.
+/// </summary>
+public sealed class MediaSessionIdentityTracker
+{
+    private readonly Dictionary<string, string> _keyToId = new(StringComparer.Ordinal);
+
+    public IReadOnlyList<string> SyncAndAssignIds(IReadOnlyList<string> sourceAppIds)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var keys = new string[sourceAppIds.Count];
+        var liveKeys = new HashSet<string>(StringComparer.Ordinal);
+
+        for (int i = 0; i < sourceAppIds.Count; i++)
+        {
+            string app = string.IsNullOrWhiteSpace(sourceAppIds[i]) ? "unknown" : sourceAppIds[i].Trim();
+            counts.TryGetValue(app, out int index);
+            counts[app] = index + 1;
+
+            string key = $"{app}#{index}";
+            keys[i] = key;
+            liveKeys.Add(key);
+        }
+
+        // Prune closed sessions so stale sessionIds can never redirect commands.
+        List<string>? stale = null;
+        foreach (string existingKey in _keyToId.Keys)
+        {
+            if (!liveKeys.Contains(existingKey))
+            {
+                stale ??= new List<string>();
+                stale.Add(existingKey);
+            }
+        }
+
+        if (stale is not null)
+        {
+            foreach (string key in stale)
+                _keyToId.Remove(key);
+        }
+
+        var assigned = new string[keys.Length];
+        for (int i = 0; i < keys.Length; i++)
+        {
+            if (!_keyToId.TryGetValue(keys[i], out string? id))
+            {
+                id = Guid.NewGuid().ToString("D");
+                _keyToId[keys[i]] = id;
+            }
+
+            assigned[i] = id;
+        }
+
+        return assigned;
+    }
+
+    public int FindIndexBySessionId(IReadOnlyList<string> sourceAppIds, string? sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+            return -1;
+
+        IReadOnlyList<string> assigned = SyncAndAssignIds(sourceAppIds);
+        for (int i = 0; i < assigned.Count; i++)
+        {
+            if (string.Equals(assigned[i], sessionId, StringComparison.Ordinal))
+                return i;
+        }
+
+        return -1;
+    }
+
+    public void Clear() => _keyToId.Clear();
+}

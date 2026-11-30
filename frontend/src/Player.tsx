@@ -30,6 +30,7 @@ export interface LiveMediaState {
   token: string | null
   media: MediaData | null
   anchoredAt: number
+  commandError?: string | null
   onControl: (action: MediaControlAction) => void
 }
 
@@ -395,7 +396,13 @@ export const Player = memo(function Player({
       <div className="receiver-rail">
         <div className="output">
           <i />
-          {isLive ? 'PC audio output (WASAPI loopback)' : 'PC audio output'}
+          {isLive && liveMedia.commandError ? (
+            <span role="status">{liveMedia.commandError}</span>
+          ) : isLive ? (
+            'PC audio output (WASAPI loopback)'
+          ) : (
+            'PC audio output'
+          )}
         </div>
         <div className="controls">
           <button

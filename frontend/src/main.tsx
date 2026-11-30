@@ -105,6 +105,10 @@ function App() {
   const [selectedMediaSessionId, setSelectedMediaSessionId] = useState<
     string | null
   >(null)
+  const [mediaCommandError, setMediaCommandError] = useState<string | null>(
+    null,
+  )
+  const pollNowRef = useRef<(() => Promise<void>) | null>(null)
   const [liveConnected, setLiveConnected] = useState(false)
 
   const lastTick = useRef(tick())
@@ -196,10 +200,12 @@ function App() {
       }
     }
 
+    pollNowRef.current = poll
     void poll()
     const id = setInterval(() => void poll(), 1000)
     return () => {
       cancelled = true
+      if (pollNowRef.current === poll) pollNowRef.current = null
       clearInterval(id)
     }
   }, [isLive, liveToken, hidden])
@@ -256,13 +262,16 @@ function App() {
   }
 
   async function controlLiveMedia(action: MediaControlAction) {
-    if (!liveToken || !liveEpoch || !liveMedia?.sessionId) return
+    if (!liveToken || !liveEpoch || !liveMedia?.sessionId) {
+      setMediaCommandError('No active media session available for playback control.')
+      return
+    }
     const requestId =
       typeof crypto !== 'undefined' && 'randomUUID' in crypto
         ? crypto.randomUUID()
         : String(Date.now())
     try {
-      await fetch('/api/diagnostic/media/control', {
+      const res = await fetch('/api/diagnostic/media/control', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -275,8 +284,35 @@ function App() {
           action,
         }),
       })
+      let status = 'unavailable'
+      try {
+        const body = (await res.json()) as { status?: string }
+        if (typeof body?.status === 'string') status = body.status
+      } catch {
+        /* Ignore non-JSON error body. */
+      }
+
+      if (res.ok && status === 'applied') {
+        setMediaCommandError(null)
+        // Refresh from confirmed Windows GSMTC state shortly after dispatch.
+        window.setTimeout(() => void pollNowRef.current?.(), 220)
+        return
+      }
+
+      const messageByStatus: Record<string, string> = {
+        unsupported: `Action "${action}" is not supported by this media player.`,
+        sessionChanged: 'Media session changed — please try again.',
+        rateLimited: 'Playback command rate limited — wait a moment.',
+        invalidRequest: 'Invalid playback command request.',
+        conflict: 'Conflicting playback command request.',
+        unavailable: `Playback command "${action}" failed in Windows media session.`,
+      }
+      setMediaCommandError(
+        messageByStatus[status] ?? `Playback command failed (${status}).`,
+      )
+      void pollNowRef.current?.()
     } catch {
-      /* Next poll reflects authoritative state. */
+      setMediaCommandError('Could not reach live host for playback command.')
     }
   }
 
@@ -394,6 +430,7 @@ function App() {
                     token: liveToken,
                     media: liveMedia,
                     anchoredAt: liveMediaAnchoredAt,
+                    commandError: mediaCommandError,
                     onControl: (action) => void controlLiveMedia(action),
                   }
                 : undefined

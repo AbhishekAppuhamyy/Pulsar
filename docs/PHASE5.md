@@ -67,6 +67,21 @@ dotnet run --project backend/Pulsar.Desktop -c Release -- --live-preview
 dotnet run --project backend/Pulsar.Desktop -c Release -- --media-check media-report.txt
 ```
 
+## Bug fix · Playback controls (Previous / Play / Pause / Next) not controlling active media
+
+- **Root cause**: `WindowsMediaProvider` originally mapped `GlobalSystemMediaTransportControlsSession` instances to opaque UUID `SessionId`s using `Dictionary<GlobalSystemMediaTransportControlsSession, string>(ReferenceEqualityComparer.Instance)`. In C#/WinRT (`CsWinRT`), every call to `_manager.GetSessions()` and `_manager.GetCurrentSession()` returns a new managed RCW wrapper instance for the same underlying Windows session. As a result, `SelectedSessionId` differed from `AvailableSessions[0].SessionId` even within the same refresh, and `FindLiveSessionById(request.SessionId)` pruned the previous wrapper and returned `null` (`sessionChanged`) on every command. In addition, the frontend `controlLiveMedia()` handler did not surface non-`applied` command results to the user.
+- **Fix**:
+  - Added deterministic [MediaSessionIdentityTracker](../backend/Pulsar.Core/MediaModels.cs) keyed by stable `(SourceAppUserModelId, occurrenceIndex)` so live Windows sessions retain a consistent opaque UUID `SessionId` across WinRT wrapper recreations while still pruning closed sessions immediately so stale commands return `sessionChanged`.
+  - Updated [WindowsMediaProvider.cs](../backend/Pulsar.Desktop/WindowsMediaProvider.cs) to use `MediaSessionIdentityTracker`, resolve `GetCurrentSession()` cleanly by app/metadata identity, avoid churning event subscriptions on refresh, and fall back from `TryPlayAsync` / `TryPauseAsync` to `TryTogglePlayPauseAsync` when advertised by a player.
+  - Updated [main.tsx](../frontend/src/main.tsx) and [Player.tsx](../frontend/src/Player.tsx) to inspect `ControlMediaResult.status`, display a clear `role="status"` error message when a command fails or is unsupported without falsely changing local playback state, and refresh from confirmed Windows GSMTC state after `applied`.
+  - Added regression tests in [MediaTimelineHelperTests.cs](../backend/Pulsar.Tests/MediaTimelineHelperTests.cs) and [Player.test.tsx](../frontend/src/Player.test.tsx).
+- **Live active playback verification (`LAPTOP-VK4BQD08`, Google Chrome session `Movin' To The Sun — Ultra Naté`)**:
+  - `SelectedSessionId` matched `AvailableSessions[0].SessionId` (`[Active]`).
+  - Unauthenticated `POST /api/diagnostic/media/control`: rejected with **`401`**.
+  - Stale `sessionId`: rejected with **`sessionChanged`**.
+  - `play`: returned **`applied`** and transitioned actual Chrome playback from `paused` (`77,046 ms`) to **`playing`** (`80,855 ms`).
+  - `pause`: returned **`applied`** and transitioned actual Chrome playback back to **`paused`** (`82,100 ms`, `canPlay=True`, `canPause=False`).
+
 ## Remaining Phase 6 requirements
 
 - Implement WASAPI shared-mode render loopback capture (`NAudio.Wasapi`), 4,096-sample Hann-windowed FFT, 24 log-spaced bands (40 Hz–16 kHz, 0–255 at 25 Hz) and an approved independent stereo amplitude contract for Analog Hi-Fi without transmitting or persisting raw PCM.

@@ -8,11 +8,11 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
     private readonly Lock _stateGate = new();
     private readonly SemaphoreSlim _operationLock = new(1, 1);
     private readonly TimeProvider _timeProvider;
-    private readonly Dictionary<GlobalSystemMediaTransportControlsSession, string> _sessionIds =
-        new(ReferenceEqualityComparer.Instance);
+    private readonly MediaSessionIdentityTracker _identityTracker = new();
 
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _subscribedSession;
+    private string? _subscribedSessionId;
     private string? _preferredSessionId;
     private MediaStateSnapshot _latest;
     private CancellationTokenSource? _cts;
@@ -130,55 +130,54 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
                 return unavailable;
             }
 
-            PruneClosedSessions(sessions);
+            string[] appIds = new string[sessions.Count];
+            for (int i = 0; i < sessions.Count; i++)
+                appIds[i] = SafeSourceAppId(sessions[i]);
+
+            IReadOnlyList<string> sessionIds = _identityTracker.SyncAndAssignIds(appIds);
+
+            int currentIndex = await ResolveCurrentSessionIndexAsync(sessions, appIds, currentSession).ConfigureAwait(false);
 
             var summaries = new List<MediaSessionSummary>(sessions.Count);
-            GlobalSystemMediaTransportControlsSession? selected = null;
+            int selectedIndex = -1;
             string? preferredId;
             lock (_stateGate) preferredId = _preferredSessionId;
 
-            foreach (GlobalSystemMediaTransportControlsSession session in sessions)
+            for (int i = 0; i < sessions.Count; i++)
             {
-                string id = GetOrCreateSessionId(session);
-                bool isCurrent = currentSession is not null && ReferenceEquals(session, currentSession);
+                GlobalSystemMediaTransportControlsSession session = sessions[i];
+                string id = sessionIds[i];
+                bool isCurrent = i == currentIndex;
 
                 (string? title, string? artist, string? _) = await ReadPropertiesSafeAsync(session).ConfigureAwait(false);
                 string playback = MapPlaybackStatus(ReadPlaybackInfoSafe(session));
-                string appId = SafeSourceAppId(session);
-                string appLabel = MediaTimelineHelper.FormatSourceAppName(appId) ?? "Unknown app";
+                string appLabel = MediaTimelineHelper.FormatSourceAppName(appIds[i]) ?? "Unknown app";
 
-                summaries.Add(new MediaSessionSummary(id, appId, appLabel, title, artist, playback, isCurrent));
+                summaries.Add(new MediaSessionSummary(id, appIds[i], appLabel, title, artist, playback, isCurrent));
 
                 if (!string.IsNullOrEmpty(preferredId) && string.Equals(id, preferredId, StringComparison.Ordinal))
-                    selected = session;
+                    selectedIndex = i;
             }
 
             // If a manually selected session closed, fall back cleanly to Windows' active session.
-            if (selected is null)
+            if (selectedIndex < 0)
             {
                 if (!string.IsNullOrEmpty(preferredId))
                 {
                     lock (_stateGate) _preferredSessionId = null;
                 }
 
-                selected = currentSession ?? sessions.FirstOrDefault();
+                selectedIndex = currentIndex >= 0 ? currentIndex : (sessions.Count > 0 ? 0 : -1);
             }
 
-            UpdateSubscribedSession(selected);
+            GlobalSystemMediaTransportControlsSession? selected = selectedIndex >= 0 ? sessions[selectedIndex] : null;
+            string? selectedId = selectedIndex >= 0 ? sessionIds[selectedIndex] : null;
+            UpdateSubscribedSession(selected, selectedId);
 
             DateTimeOffset sampledAt = _timeProvider.GetUtcNow();
-            MediaData mediaData;
-            string? selectedId = null;
-
-            if (selected is null)
-            {
-                mediaData = MediaTimelineHelper.NoSessionData;
-            }
-            else
-            {
-                selectedId = GetOrCreateSessionId(selected);
-                mediaData = await BuildMediaDataAsync(selected, selectedId, sampledAt).ConfigureAwait(false);
-            }
+            MediaData mediaData = selected is null || selectedId is null
+                ? MediaTimelineHelper.NoSessionData
+                : await BuildMediaDataAsync(selected, selectedId, sampledAt).ConfigureAwait(false);
 
             var snapshot = new MediaStateSnapshot(mediaData, summaries, selectedId, sampledAt);
             UpdateLatest(snapshot);
@@ -227,20 +226,36 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
                 {
                     case MediaAction.Play:
                         if (controls.IsPlayEnabled)
+                        {
                             applied = await target.TryPlayAsync().AsTask(cancellationToken).ConfigureAwait(false);
+                            if (!applied && controls.IsPlayPauseToggleEnabled && playback != PlaybackState.Playing)
+                                applied = await target.TryTogglePlayPauseAsync().AsTask(cancellationToken).ConfigureAwait(false);
+                        }
                         else if (controls.IsPlayPauseToggleEnabled && playback != PlaybackState.Playing)
+                        {
                             applied = await target.TryTogglePlayPauseAsync().AsTask(cancellationToken).ConfigureAwait(false);
+                        }
                         else
+                        {
                             return MediaCommandStatus.Unsupported;
+                        }
                         break;
 
                     case MediaAction.Pause:
                         if (controls.IsPauseEnabled)
+                        {
                             applied = await target.TryPauseAsync().AsTask(cancellationToken).ConfigureAwait(false);
+                            if (!applied && controls.IsPlayPauseToggleEnabled && playback == PlaybackState.Playing)
+                                applied = await target.TryTogglePlayPauseAsync().AsTask(cancellationToken).ConfigureAwait(false);
+                        }
                         else if (controls.IsPlayPauseToggleEnabled && playback == PlaybackState.Playing)
+                        {
                             applied = await target.TryTogglePlayPauseAsync().AsTask(cancellationToken).ConfigureAwait(false);
+                        }
                         else
+                        {
                             return MediaCommandStatus.Unsupported;
+                        }
                         break;
 
                     case MediaAction.Previous:
@@ -259,14 +274,9 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
                         return MediaCommandStatus.InvalidRequest;
                 }
 
-                if (applied)
-                {
-                    status = MediaCommandStatus.Applied;
-                }
-                else
-                {
-                    status = ClassifyFailure(request.SessionId, request.Action);
-                }
+                status = applied
+                    ? MediaCommandStatus.Applied
+                    : ClassifyFailure(request.SessionId, request.Action);
             }
             catch (OperationCanceledException)
             {
@@ -298,6 +308,44 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
         }
 
         return status;
+    }
+
+    private static async Task<int> ResolveCurrentSessionIndexAsync(
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions,
+        string[] appIds,
+        GlobalSystemMediaTransportControlsSession? current)
+    {
+        if (current is null || sessions.Count == 0)
+            return -1;
+
+        string currentAppId = SafeSourceAppId(current);
+        var matchingIndices = new List<int>();
+        for (int i = 0; i < sessions.Count; i++)
+        {
+            if (string.Equals(appIds[i], currentAppId, StringComparison.OrdinalIgnoreCase))
+                matchingIndices.Add(i);
+        }
+
+        if (matchingIndices.Count == 1)
+            return matchingIndices[0];
+
+        if (matchingIndices.Count > 1)
+        {
+            (string? curTitle, string? curArtist, _) = await ReadPropertiesSafeAsync(current).ConfigureAwait(false);
+            foreach (int idx in matchingIndices)
+            {
+                (string? title, string? artist, _) = await ReadPropertiesSafeAsync(sessions[idx]).ConfigureAwait(false);
+                if (string.Equals(title, curTitle, StringComparison.Ordinal)
+                    && string.Equals(artist, curArtist, StringComparison.Ordinal))
+                {
+                    return idx;
+                }
+            }
+
+            return matchingIndices[0];
+        }
+
+        return -1;
     }
 
     private string ClassifyFailure(string sessionId, string action)
@@ -339,17 +387,12 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
             return null;
         }
 
-        PruneClosedSessions(sessions);
-        foreach (GlobalSystemMediaTransportControlsSession session in sessions)
-        {
-            if (_sessionIds.TryGetValue(session, out string? id)
-                && string.Equals(id, sessionId, StringComparison.Ordinal))
-            {
-                return session;
-            }
-        }
+        string[] appIds = new string[sessions.Count];
+        for (int i = 0; i < sessions.Count; i++)
+            appIds[i] = SafeSourceAppId(sessions[i]);
 
-        return null;
+        int index = _identityTracker.FindIndexBySessionId(appIds, sessionId);
+        return index >= 0 ? sessions[index] : null;
     }
 
     private async Task<MediaData> BuildMediaDataAsync(
@@ -441,10 +484,13 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
         _ = Task.Run(() => RefreshAsync(CancellationToken.None));
     }
 
-    private void UpdateSubscribedSession(GlobalSystemMediaTransportControlsSession? next)
+    private void UpdateSubscribedSession(GlobalSystemMediaTransportControlsSession? next, string? nextSessionId)
     {
-        if (ReferenceEquals(_subscribedSession, next))
+        if (string.Equals(_subscribedSessionId, nextSessionId, StringComparison.Ordinal)
+            && (_subscribedSession is null) == (next is null))
+        {
             return;
+        }
 
         if (_subscribedSession is not null)
         {
@@ -460,6 +506,7 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
         }
 
         _subscribedSession = next;
+        _subscribedSessionId = nextSessionId;
         if (_subscribedSession is not null)
         {
             try
@@ -471,37 +518,6 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
             catch
             {
             }
-        }
-    }
-
-    private string GetOrCreateSessionId(GlobalSystemMediaTransportControlsSession session)
-    {
-        if (!_sessionIds.TryGetValue(session, out string? id))
-        {
-            id = Guid.NewGuid().ToString("D");
-            _sessionIds[session] = id;
-        }
-
-        return id;
-    }
-
-    private void PruneClosedSessions(IReadOnlyList<GlobalSystemMediaTransportControlsSession> live)
-    {
-        var liveSet = new HashSet<GlobalSystemMediaTransportControlsSession>(live, ReferenceEqualityComparer.Instance);
-        List<GlobalSystemMediaTransportControlsSession>? stale = null;
-        foreach (GlobalSystemMediaTransportControlsSession key in _sessionIds.Keys)
-        {
-            if (!liveSet.Contains(key))
-            {
-                stale ??= new List<GlobalSystemMediaTransportControlsSession>();
-                stale.Add(key);
-            }
-        }
-
-        if (stale is not null)
-        {
-            foreach (GlobalSystemMediaTransportControlsSession s in stale)
-                _sessionIds.Remove(s);
         }
     }
 
@@ -610,7 +626,7 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
         await _operationLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            UpdateSubscribedSession(null);
+            UpdateSubscribedSession(null, null);
             if (_manager is not null)
             {
                 try
@@ -625,7 +641,7 @@ public sealed class WindowsMediaProvider : IAsyncDisposable
                 _manager = null;
             }
 
-            _sessionIds.Clear();
+            _identityTracker.Clear();
         }
         finally
         {

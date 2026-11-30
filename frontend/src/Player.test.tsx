@@ -230,5 +230,40 @@ describe('Now Playing live Windows media and audio integration', () => {
     )
     expect(disconnectedHtml).toContain('DISCONNECTED')
     expect(disconnectedHtml).toContain('Connection lost')
+
+    const errorHtml = renderToStaticMarkup(
+      <Player
+        appearance={defaults}
+        active
+        reduced
+        scenario="normal"
+        liveMedia={{
+          connected: true,
+          token: 'test-token-1234567890',
+          media: {
+            availability: 'available',
+            sessionId: 'session-1',
+            title: 'Song A',
+            artist: 'Artist A',
+            sourceApp: 'Spotify',
+            playback: 'paused',
+            positionMs: 10_000,
+            durationMs: 180_000,
+            rate: 0,
+            canPrevious: true,
+            canPlay: true,
+            canPause: false,
+            canNext: true,
+          },
+          anchoredAt: 0,
+          commandError: 'Action "next" is not supported by this media player.',
+          onControl: noop,
+        }}
+      />,
+    )
+    expect(errorHtml).toContain(
+      'Action &quot;next&quot; is not supported by this media player.',
+    )
+    expect(errorHtml).toContain('PAUSED')
   })
 })
