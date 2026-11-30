@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -6,46 +5,16 @@ using Pulsar.Core;
 
 namespace Pulsar.Desktop;
 
-public sealed record LanInterfaceCandidate(
-    string AdapterId,
-    string AdapterName,
-    IPAddress Address,
-    int PrefixLength,
-    string NetworkProfile,
-    bool IsEligible,
-    string DiagnosticReason)
-{
-    public string DisplayLabel =>
-        $"{AdapterName} · {Address}/{PrefixLength} ({NetworkProfile})"
-        + (IsEligible ? " [Eligible]" : $" [Unavailable: {DiagnosticReason}]");
-}
-
 public static class WindowsNetworkInterfaceService
 {
-    private static readonly string[] VirtualKeywords =
-    [
-        "virtual", "vmware", "virtualbox", "hyper-v", "vethernet", "loopback",
-        "wsl", "docker", "tailscale", "zerotier", "wireguard", "openvpn", "nordlynx", "tap-", "tun"
-    ];
-
     public static IReadOnlyList<LanInterfaceCandidate> GetInterfaces()
     {
-        Dictionary<Guid, string> profilesByAdapter = QueryNetworkProfilesByAdapterId();
-        var results = new List<LanInterfaceCandidate>();
+        IReadOnlyDictionary<Guid, WindowsNetworkCategory> profilesByAdapter = QueryNetworkProfilesByAdapterId();
+        var snapshots = new List<NetworkAdapterSnapshot>();
 
         foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (nic.OperationalStatus != OperationalStatus.Up)
-                continue;
-
-            if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback
-                or NetworkInterfaceType.Tunnel
-                or NetworkInterfaceType.Unknown)
-            {
-                continue;
-            }
-
-            if (IsLikelyVirtual(nic))
                 continue;
 
             IPInterfaceProperties props = nic.GetIPProperties();
@@ -54,88 +23,70 @@ public static class WindowsNetworkInterfaceService
                 if (unicast.Address.AddressFamily != AddressFamily.InterNetwork)
                     continue;
 
-                if (!CryptoHelpers.IsPrivateRfc1918IPv4(unicast.Address))
-                    continue;
-
-                int prefix = unicast.PrefixLength is > 0 and <= 32 ? unicast.PrefixLength : 24;
-                string profile = ResolveProfile(nic.Id, profilesByAdapter);
-                bool isPrivate = string.Equals(profile, "Private", StringComparison.OrdinalIgnoreCase);
-
-                string reason = isPrivate
-                    ? "Private LAN ready"
-                    : $"Windows network profile is {profile} (Private required)";
-
-                results.Add(new LanInterfaceCandidate(
+                snapshots.Add(new NetworkAdapterSnapshot(
                     nic.Id,
                     nic.Name,
+                    nic.Description,
+                    nic.NetworkInterfaceType,
+                    nic.OperationalStatus,
                     unicast.Address,
-                    prefix,
-                    profile,
-                    IsEligible: isPrivate,
-                    DiagnosticReason: reason));
+                    unicast.PrefixLength));
             }
         }
 
-        return results
-            .OrderByDescending(c => c.IsEligible)
-            .ThenBy(c => c.AdapterName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        return LanInterfacePolicy.Evaluate(snapshots, profilesByAdapter);
     }
 
-    private static bool IsLikelyVirtual(NetworkInterface nic)
+    public static IReadOnlyDictionary<Guid, WindowsNetworkCategory> QueryNetworkProfilesByAdapterId()
     {
-        string combined = (nic.Name + " " + nic.Description).ToLowerInvariant();
-        foreach (string keyword in VirtualKeywords)
-        {
-            if (combined.Contains(keyword, StringComparison.Ordinal))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static string ResolveProfile(string adapterId, Dictionary<Guid, string> map)
-    {
-        if (Guid.TryParse(adapterId, out Guid guid) && map.TryGetValue(guid, out string? profile))
-            return profile;
-
-        return "Unknown";
-    }
-
-    private static Dictionary<Guid, string> QueryNetworkProfilesByAdapterId()
-    {
-        var result = new Dictionary<Guid, string>();
+        var result = new Dictionary<Guid, WindowsNetworkCategory>();
+        object? instance = null;
         try
         {
             Type? nlmType = Type.GetTypeFromCLSID(new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B"));
             if (nlmType is null)
                 return result;
 
-            object? instance = Activator.CreateInstance(nlmType);
+            instance = Activator.CreateInstance(nlmType);
             if (instance is not INetworkListManager manager)
                 return result;
 
+            IEnumNetworkConnections connections = manager.GetNetworkConnections();
             try
             {
-                System.Collections.IEnumerable connections = manager.GetNetworkConnections();
-                foreach (object? item in connections)
+                var batch = new INetworkConnection[1];
+                while (true)
                 {
-                    if (item is not INetworkConnection conn)
-                        continue;
+                    int hr = connections.Next(1, batch, out uint fetched);
+                    if (hr < 0 || fetched == 0 || batch[0] is null)
+                        break;
 
+                    INetworkConnection conn = batch[0];
+                    batch[0] = null!;
                     try
                     {
                         Guid adapterId = conn.GetAdapterId();
                         INetwork network = conn.GetNetwork();
                         try
                         {
-                            NlmNetworkCategory category = network.GetCategory();
-                            result[adapterId] = category switch
+                            NlmNetworkCategory rawCategory = network.GetCategory();
+                            WindowsNetworkCategory category = rawCategory switch
                             {
-                                NlmNetworkCategory.Private => "Private",
-                                NlmNetworkCategory.DomainAuthenticated => "Domain",
-                                _ => "Public"
+                                NlmNetworkCategory.Private => WindowsNetworkCategory.Private,
+                                NlmNetworkCategory.Public => WindowsNetworkCategory.Public,
+                                NlmNetworkCategory.DomainAuthenticated => WindowsNetworkCategory.DomainAuthenticated,
+                                _ => WindowsNetworkCategory.Unknown
                             };
+
+                            // If multiple connections exist for one adapter, fail closed (never upgrade Unknown/Public to Private unless explicitly Private and no Public/Unknown conflict).
+                            if (!result.TryGetValue(adapterId, out WindowsNetworkCategory existing))
+                            {
+                                result[adapterId] = category;
+                            }
+                            else if (existing != category)
+                            {
+                                result[adapterId] = WindowsNetworkCategory.Unknown;
+                            }
                         }
                         finally
                         {
@@ -150,11 +101,20 @@ public static class WindowsNetworkInterfaceService
             }
             finally
             {
-                Marshal.FinalReleaseComObject(manager);
+                Marshal.FinalReleaseComObject(connections);
             }
         }
         catch
         {
+            // Fail closed: return empty map so adapters remain Unknown and ineligible.
+            result.Clear();
+        }
+        finally
+        {
+            if (instance is not null && Marshal.IsComObject(instance))
+            {
+                Marshal.FinalReleaseComObject(instance);
+            }
         }
 
         return result;
@@ -169,20 +129,44 @@ public static class WindowsNetworkInterfaceService
 
     [ComImport]
     [Guid("DCB00000-570F-4A9B-8D69-199FDBA5723B")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [InterfaceType(ComInterfaceType.InterfaceIsDual)]
     private interface INetworkListManager
     {
         [return: MarshalAs(UnmanagedType.Interface)]
-        System.Collections.IEnumerable GetNetworks(int flags);
+        object GetNetworks(int flags);
+
         [return: MarshalAs(UnmanagedType.Interface)]
         INetwork GetNetwork(Guid gdNetworkId);
+
         [return: MarshalAs(UnmanagedType.Interface)]
-        System.Collections.IEnumerable GetNetworkConnections();
+        IEnumNetworkConnections GetNetworkConnections();
+    }
+
+    [ComImport]
+    [Guid("DCB00006-570F-4A9B-8D69-199FDBA5723B")]
+    [InterfaceType(ComInterfaceType.InterfaceIsDual)]
+    private interface IEnumNetworkConnections
+    {
+        [DispId(-4)]
+        object _NewEnum { [return: MarshalAs(UnmanagedType.IUnknown)] get; }
+
+        [PreserveSig]
+        int Next(
+            uint celt,
+            [Out, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.Interface, SizeParamIndex = 0)]
+            INetworkConnection[] rgelt,
+            out uint pceltFetched);
+
+        void Skip(uint celt);
+        void Reset();
+
+        [return: MarshalAs(UnmanagedType.Interface)]
+        IEnumNetworkConnections Clone();
     }
 
     [ComImport]
     [Guid("DCB00005-570F-4A9B-8D69-199FDBA5723B")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [InterfaceType(ComInterfaceType.InterfaceIsDual)]
     private interface INetworkConnection
     {
         [return: MarshalAs(UnmanagedType.Interface)]
@@ -192,11 +176,12 @@ public static class WindowsNetworkInterfaceService
         int GetConnectivity();
         Guid GetConnectionId();
         Guid GetAdapterId();
+        int GetDomainType();
     }
 
     [ComImport]
     [Guid("DCB00002-570F-4A9B-8D69-199FDBA5723B")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [InterfaceType(ComInterfaceType.InterfaceIsDual)]
     private interface INetwork
     {
         [return: MarshalAs(UnmanagedType.BStr)]
@@ -208,11 +193,16 @@ public static class WindowsNetworkInterfaceService
         Guid GetNetworkId();
         int GetDomainType();
         [return: MarshalAs(UnmanagedType.Interface)]
-        System.Collections.IEnumerable GetNetworkConnections();
-        void GetTimeCreatedAndConnected(out uint pdwLowDateTimeCreated, out uint pdwHighDateTimeCreated, out uint pdwLowDateTimeConnected, out uint pdwHighDateTimeConnected);
+        IEnumNetworkConnections GetNetworkConnections();
+        void GetTimeCreatedAndConnected(
+            out uint pdwLowDateTimeCreated,
+            out uint pdwHighDateTimeCreated,
+            out uint pdwLowDateTimeConnected,
+            out uint pdwHighDateTimeConnected);
         bool IsConnectedToInternet { get; }
         bool IsConnected { get; }
         int GetConnectivity();
         NlmNetworkCategory GetCategory();
+        void SetCategory(NlmNetworkCategory newCategory);
     }
 }

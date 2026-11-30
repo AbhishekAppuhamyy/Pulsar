@@ -484,6 +484,7 @@ public sealed class SecureConnectionTests
         })
         {
             bigReq.Headers.Authorization = new AuthenticationHeaderValue("Pairing", qr.InviteSecret);
+            bigReq.Headers.ConnectionClose = true;
             using HttpResponseMessage res = await http.SendAsync(bigReq, cts.Token);
             Assert.Equal(HttpStatusCode.RequestEntityTooLarge, res.StatusCode);
             ApiProblemDetails? problem = JsonSerializer.Deserialize<ApiProblemDetails>(await res.Content.ReadAsStringAsync(cts.Token), PulsarJson.Options);

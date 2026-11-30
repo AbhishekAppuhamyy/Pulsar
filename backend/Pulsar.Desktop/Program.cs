@@ -18,6 +18,18 @@ internal static class Program
             return 0;
         }
 
+        if (args is ["--check-interfaces", var ifaceOutput])
+        {
+            using var stream = new FileStream(ifaceOutput, FileMode.Create, FileAccess.Write);
+            using var writer = new StreamWriter(stream);
+            foreach (LanInterfaceCandidate candidate in WindowsNetworkInterfaceService.GetInterfaces())
+            {
+                writer.WriteLine(candidate.DisplayLabel);
+            }
+
+            return 0;
+        }
+
         var grantStore = new DpapiDeviceGrantStore();
         var identityStore = new FileHostIdentityStore();
         var dataProvider = new DeterministicFixtureProvider();

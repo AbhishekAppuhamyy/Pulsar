@@ -52,8 +52,21 @@ Verified on Windows 11 x64 with `.NET SDK 10.0.404`, `Node.js v22.13.0`, `npm 11
 
 ## Automated test results
 
-- **xUnit (`backend/Pulsar.Tests`)**: **30 / 30 passed** (6 existing Phase 1 tests + 24 new Phase 3 unit and loopback Kestrel integration tests).
+- **xUnit (`backend/Pulsar.Tests`)**: **46 / 46 passed** (6 existing Phase 1 tests + 24 initial Phase 3 tests + 16 network-profile and adapter-policy regression tests).
 - **Vitest (`frontend/`)**: **13 / 13 passed** across 4 test files (all existing Phase 2.2 tests preserved).
+
+## Bug fix · Windows network profile detection (`Unknown` on Private Wi-Fi)
+
+- **Root cause**: `WindowsNetworkInterfaceService` declared the Windows Network List Manager COM interfaces (`INetworkListManager`, `INetworkConnection`, `INetwork`) with `ComInterfaceType.InterfaceIsIUnknown` instead of `ComInterfaceType.InterfaceIsDual`, and attempted to marshal `GetNetworkConnections()` directly as `System.Collections.IEnumerable` instead of `IEnumNetworkConnections`. Because those NLM interfaces inherit from `IDispatch`, the vtable slot offsets were shifted by four `IDispatch` slots; invoking `GetNetworkConnections()` threw a COM exception that was caught and returned an empty adapter-to-category map, causing every physical adapter to fail closed as `Unknown`.
+- **Fix**:
+  - Updated `INetworkListManager`, `IEnumNetworkConnections`, `INetworkConnection` and `INetwork` in `backend/Pulsar.Desktop/WindowsNetworkInterfaceService.cs` to `ComInterfaceType.InterfaceIsDual` and enumerated connections cleanly via `IEnumNetworkConnections.Next(...)`.
+  - Extracted pure interface-eligibility and category-mapping rules into `backend/Pulsar.Core/LanInterfacePolicy.cs`, preserving fail-closed behavior (`Private` required; `Public`, `Domain` and `Unknown` remain ineligible) and expanding VPN/virtual exclusion to cover `radmin`, `vpn`, `hamachi` and `wintun` alongside existing virtual/tunnel filters.
+  - Added read-only `--check-interfaces <output>` diagnostic CLI option in `backend/Pulsar.Desktop/Program.cs` and 16 regression tests in `backend/Pulsar.Tests/LanInterfacePolicyTests.cs`.
+  - Hardened the oversized-body 413 test in `backend/Pulsar.Tests/SecureConnectionTests.cs` with `Connection: close` to eliminate an HTTP/1.1 keep-alive write-after-413 race.
+- **Live verification on this Windows 11 workstation (standard user, no admin)**:
+  - `Get-NetConnectionProfile` reported `Wi-Fi` (`InterfaceIndex: 14`, `NetworkCategory: Private`, `IPv4Connectivity: Internet`) and `Radmin VPN` (`InterfaceIndex: 9`, `NetworkCategory: Public`, `IPv4Connectivity: NoTraffic`).
+  - `Pulsar.Desktop --check-interfaces` reported `Wi-Fi · 192.168.1.6/24 (Private) [Eligible]` and excluded `Radmin VPN`, `vEthernet (WSL)`, `VirtualBox Host-Only`, `Loopback` and `Teredo`.
+  - Verified explicit LAN server startup and shutdown on `https://192.168.1.6:48721/` using the non-exportable per-user Windows CNG certificate: pinned HTTPS `GET /api/v1/snapshot` completed TLS validation and returned `401` (unauthenticated), and `StopAsync()` cleanly released the listener.
 
 ## Security verification results
 
