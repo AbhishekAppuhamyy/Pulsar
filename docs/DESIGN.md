@@ -44,3 +44,7 @@ Place the song title, artist and source near the analyzer, then the elapsed/dura
 ## Desktop interaction
 
 The WPF window shows monitoring status, selected LAN interface, paired devices and current connections. The pairing action shows the expiring QR, remaining time, matching code after claim, and explicit Approve and Deny buttons. A device row exposes last seen and Revoke. The tray offers Open Pulsar, Pair device and Quit. Closing the window keeps monitoring active. A checked startup preference means launch in the tray at the current user's next sign-in.
+
+## Fixture appearance
+
+The two dashboard pages have independent instrument and receiver presets. Classic Pulsar and Vintage VFD are the defaults. Numeric units, thermal thresholds, unavailable states and media capabilities apply across all styles. Appearance settings share original/gradient treatment, glow and reduced motion. The layout retains two swipe destinations and a settings dialog. See the [Phase 2.2 preset gallery and stereo metering boundary](PHASE2.2.md).

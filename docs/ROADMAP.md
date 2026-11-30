@@ -2,6 +2,8 @@
 
 **Phase 1 review.** The Windows scaffold, provider probe, browser preview and locked builds are available. The Android APK and physical handset transport gates remain open until the deferred Android implementation. See the [Phase 1 results](PHASE1.md).
 
+**Fixture UI milestones.** The owner approved the Phase 2 dashboard design and authorized the Phase 2.2 theme engine. The [theme engine report](PHASE2.2.md) records the implementation and browser evidence for review. Secure connection in the original delivery plan below has its own approval gate.
+
 | Phase | Work | Exit criteria |
 | --- | --- | --- |
 | 0 · Plan | Inventory the repository and environment. Decide ownership, wire contracts, pairing, UX and tests. | Nine planning documents present, original README preserved, compatibility gaps recorded, owner can review the full scope. Owner approval opens phase 1. |

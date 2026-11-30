@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useState } from 'react'
 import { Disc3, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import { StereoMeters } from './StereoMeters'
+import { musicStyles, themeTokens, type Appearance } from './themes'
 import { Analyzer } from './Analyzer'
 import type { SubscribeSpectrum } from './spectrum'
 import { fixtureBands, tracks, type Scenario } from './transport/fixtures'
@@ -8,10 +10,12 @@ const formatTime = (n: number) =>
   Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0')
 
 export const Player = memo(function Player({
+  appearance,
   active,
   reduced,
   scenario,
 }: {
+  appearance: Appearance
   active: boolean
   reduced: boolean
   scenario: Scenario
@@ -69,8 +73,27 @@ export const Player = memo(function Player({
     setClock({ playing: !clock.playing, base: base % track.duration, at })
   }
   return (
-    <div className="media-grid">
-      <Analyzer active={active} subscribe={subscribe} reduced={reduced} />
+    <div
+      className="media-grid"
+      data-style={appearance.music}
+      style={themeTokens(musicStyles[appearance.music], appearance.glow)}
+    >
+      {appearance.music === 'analog' ? (
+        <StereoMeters
+          active={active}
+          reduced={reduced}
+          audible={clock.playing || noSession}
+          unavailable={scenario === 'noAudio' || scenario === 'disconnected'}
+        />
+      ) : (
+        <Analyzer
+          active={active}
+          subscribe={subscribe}
+          reduced={reduced}
+          style={appearance.music}
+          mode={appearance.mode}
+        />
+      )}
       <article className="player instrument">
         <div className="scope-title">
           <span className="source">
@@ -96,7 +119,10 @@ export const Player = memo(function Player({
         </div>
       </article>
       <div className="receiver-rail">
-        <div className="output"><i />PC audio output</div>
+        <div className="output">
+          <i />
+          PC audio output
+        </div>
         <div className="controls">
           <button
             aria-label="Previous track"

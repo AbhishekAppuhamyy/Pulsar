@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
@@ -17,6 +17,9 @@ import '@fontsource/space-grotesk/latin-500.css'
 import '@fontsource/space-grotesk/latin-700.css'
 import '@fontsource/jetbrains-mono/latin-400.css'
 import './style.css'
+import './themes.css'
+import { AppearanceSettings } from './AppearanceSettings'
+import { readAppearance, storageKey } from './themes'
 import { sample, type Sample, type Scenario } from './transport/fixtures'
 import { Performance } from './Performance'
 import { Player } from './Player'
@@ -38,12 +41,20 @@ function App() {
   const [systemReduce, setSystemReduce] = useState(
     matchMedia('(prefers-reduced-motion: reduce)').matches,
   )
-  const [localReduce, setLocalReduce] = useState(
-    () => localStorage.getItem('pulsar.reduceMotion') === '1',
-  )
+  const [appearance, setAppearance] = useState(readAppearance)
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(appearance))
+    } catch {
+      /* Session-only preferences when storage is unavailable. */
+    }
+  }, [appearance])
+  useEffect(() => {
+    slider.current?.updateAutoHeight(0)
+  }, [appearance])
   const [full, setFull] = useState(!!document.fullscreenElement)
   const [fullError, setFullError] = useState('')
-  const reduced = systemReduce || localReduce
+  const reduced = systemReduce || appearance.reduce
   const [history, setHistory] = useState<(Sample | null)[]>(initialHistory)
   const lastTick = useRef(tick())
   const lastGood = useRef({ sample: history[59]!, tick: lastTick.current })
@@ -93,7 +104,7 @@ function App() {
     }
   }
   return (
-    <main data-reduced={reduced}>
+    <main data-reduced={reduced} data-mode={appearance.mode}>
       <header>
         <div className="brand">
           <svg viewBox="0 0 46 28" aria-hidden="true">
@@ -170,6 +181,7 @@ function App() {
       >
         <SwiperSlide inert={page !== 0}>
           <Performance
+            appearance={appearance}
             history={history}
             latest={lastGood.current.sample}
             reduced={reduced || hidden || page !== 0}
@@ -177,6 +189,7 @@ function App() {
         </SwiperSlide>
         <SwiperSlide inert={page !== 1}>
           <Player
+            appearance={appearance}
             scenario={scenario}
             active={!hidden && page === 1}
             reduced={reduced}
@@ -202,9 +215,9 @@ function App() {
         </div>
         <span>0{page + 1} / 02</span>
       </footer>
-      <dialog ref={settings}>
+      <dialog ref={settings} aria-labelledby="fixture-settings-title">
         <div className="scope-title">
-          <h2>Fixture settings</h2>
+          <h2 id="fixture-settings-title">Fixture settings</h2>
           <button
             aria-label="Close settings"
             onClick={() => settings.current?.close()}
@@ -225,20 +238,7 @@ function App() {
             <option value="noSession">No media session</option>
           </select>
         </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={localReduce}
-            onChange={(e) => {
-              setLocalReduce(e.target.checked)
-              localStorage.setItem(
-                'pulsar.reduceMotion',
-                e.target.checked ? '1' : '0',
-              )
-            }}
-          />
-          Reduce motion
-        </label>
+        <AppearanceSettings value={appearance} change={setAppearance} />
       </dialog>
     </main>
   )

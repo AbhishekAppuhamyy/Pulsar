@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Appearance, MusicStyle } from './themes'
 import { AudioLines } from 'lucide-react'
 import {
   advanceMeter,
@@ -8,10 +9,14 @@ import {
 } from './spectrum'
 
 export function Analyzer({
+  style,
+  mode,
   subscribe,
   active,
   reduced,
 }: {
+  style: MusicStyle
+  mode: Appearance['mode']
   subscribe: SubscribeSpectrum
   active: boolean
   reduced: boolean
@@ -35,6 +40,28 @@ export function Analyzer({
     const aqua = palette.getPropertyValue('--aqua').trim()
     const peak = palette.getPropertyValue('--peak').trim()
     const off = palette.getPropertyValue('--segment-off').trim()
+    let gradient: CanvasGradient
+    const ledHeight =
+      style === 'alpine'
+        ? 0.92
+        : style === 'amber'
+          ? 0.46
+          : style === 'winamp'
+            ? 0.8
+            : 0.68
+    const channelGap =
+      style === 'amber' ? 0.28 : style === 'winamp' ? 0.07 : 0.14
+    const rowColors = Array.from({ length: 16 }, (_, j) =>
+      style === 'winamp'
+        ? j >= 13
+          ? peak
+          : j >= 9
+            ? aqua
+            : phosphor
+        : j < 8
+          ? phosphor
+          : aqua,
+    )
     function schedule() {
       if (raf || timer) return
       const delay = reduced ? 200 - (performance.now() - last) : 0
@@ -70,13 +97,15 @@ export function Analyzer({
             j === meter.peak - 1
               ? peak
               : j < segments
-                ? (j < 8 ? phosphor : aqua)
+                ? mode === 'gradient' || style === 'alpine'
+                  ? gradient
+                  : rowColors[j]
                 : off
           ctx!.fillRect(
             i * pitch,
             (15 - j) * row,
-            Math.max(1, pitch - 2),
-            Math.max(1, row * 0.68),
+            Math.max(1, pitch * (1 - channelGap)),
+            Math.max(1, row * ledHeight),
           )
         }
       }
@@ -89,9 +118,14 @@ export function Analyzer({
       el.width = Math.round(width * dpr)
       el.height = Math.round(height * dpr)
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
+      gradient = ctx!.createLinearGradient(0, height, 0, 0)
+      gradient.addColorStop(0, phosphor)
+      gradient.addColorStop(0.7, aqua)
+      gradient.addColorStop(1, peak)
       schedule()
     }
     const observer = new ResizeObserver(resize)
+    resize()
     observer.observe(el)
     let lastUnavailable: boolean | undefined
     const stop = subscribe((next) => {
@@ -109,7 +143,7 @@ export function Analyzer({
       cancelAnimationFrame(raf)
       clearTimeout(timer)
     }
-  }, [active, reduced, subscribe])
+  }, [active, reduced, subscribe, style, mode])
   return (
     <article className="analyzer instrument">
       <div className="scope-title">

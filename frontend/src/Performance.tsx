@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useId, useRef } from 'react'
 import { animate } from 'motion'
 import {
   Activity,
@@ -11,6 +11,14 @@ import {
   Thermometer,
 } from 'lucide-react'
 import type { Sample } from './transport/fixtures'
+
+import {
+  defaults,
+  performanceStyles,
+  themeTokens,
+  type Appearance,
+  type PerformanceStyle,
+} from './themes'
 
 const mono = (n: number) => n.toFixed(1)
 const dialPath = 'M 31.18 145.15 A 84 84 0 1 1 168.82 145.15'
@@ -41,28 +49,44 @@ const ticks = Array.from({ length: 51 }, (_, i) => {
       key={i}
       data-level={level(i * 2, loadLimits)}
       className={major ? 'major' : midpoint ? 'midpoint' : undefined}
-      x1={start.x} y1={start.y}
-      x2={end.x} y2={end.y}
+      x1={start.x}
+      y1={start.y}
+      x2={end.x}
+      y2={end.y}
     />
   )
 })
 
-const graduations = [0, 20, 40, 60, 80, 100].map(value => {
+const graduations = [0, 20, 40, 60, 80, 100].map((value) => {
   const { x, y } = dialPoint(value, 55)
-  return <text key={value} className="dial-limit" x={x} y={y + 3}>{value}</text>
+  return (
+    <text key={value} className="dial-limit" x={x} y={y + 3}>
+      {value}
+    </text>
+  )
 })
 
 function Dial({
+  style,
   gpu,
   value,
   temp,
   reduced,
 }: {
+  style: PerformanceStyle
   gpu?: boolean
   value: number | null
   temp: number | null
   reduced: boolean
 }) {
+  const id = useId()
+  const round = style === 'classic' || style === 'jdm' || style === 'chrono'
+  const path =
+    style === 'cyber'
+      ? 'M18 121 L18 70 L55 33 H144 L183 70 V121'
+      : style === 'digital'
+        ? 'M12 123 L63 44 H187'
+        : 'M12 109 H188'
   const number = useRef<SVGTSpanElement>(null)
   const arc = useRef<SVGPathElement>(null)
   const pointer = useRef<SVGPolygonElement>(null)
@@ -72,7 +96,10 @@ function Dial({
       displayed.current = v
       number.current!.textContent = value === null ? '—' : String(Math.round(v))
       arc.current!.style.strokeDasharray = v + ' 100'
-      pointer.current!.setAttribute('transform', `rotate(${145 + 2.5 * v} 100 97)`)
+      pointer.current?.setAttribute(
+        'transform',
+        `rotate(${145 + 2.5 * v} 100 97)`,
+      )
     }
     if (reduced || value === null) {
       draw(value ?? 0)
@@ -84,7 +111,7 @@ function Dial({
       onUpdate: draw,
     })
     return () => animation.stop()
-  }, [value, reduced])
+  }, [value, reduced, style])
   const name = gpu ? 'GPU' : 'CPU'
   const Icon = gpu ? CircuitBoard : Cpu
   return (
@@ -97,7 +124,12 @@ function Dial({
       <svg
         data-level={level(value, loadLimits)}
         className="face"
-        viewBox="0 0 200 157"
+        style={
+          { '--dial-gradient': 'url(#' + id + '-paint)' } as React.CSSProperties
+        }
+        viewBox={
+          style === 'jdm' || style === 'chrono' ? '0 0 200 192' : '0 0 200 157'
+        }
         role="img"
         aria-label={
           name +
@@ -106,30 +138,142 @@ function Dial({
             : ' utilization ' + value + '%')
         }
       >
-        <path
-          className="rim"
-          d={dialPath}
-          transform="translate(100 91) scale(1.085) translate(-100 -91)"
-        />
-        <path className="track" d={dialPath} />
-        <path className="arc" ref={arc} pathLength="100" d={dialPath} />
-        <path className="range-sectors" d={dialPath} pathLength="100"
-          strokeDasharray="18.8 1.2" transform="translate(100 97) scale(1.085) translate(-100 -97)" />
-        <g className="ticks">{ticks}</g>
-        {graduations}
-        <polygon ref={pointer} className="pointer" points="90,95 175,96 182,97 175,98 90,100" visibility={value === null ? 'hidden' : 'visible'} />
-        <circle className="hub" cx="100" cy="97" r="7" />
-        <circle className="spindle" cx="100" cy="97" r="2.5" />
-        <path className="odometer" d="M65 106 H135 L141 113 V144 H59 V113 Z" />
-        <text className="reading" x="100" y="135">
+        <defs>
+          <linearGradient
+            id={id + '-paint'}
+            gradientUnits="userSpaceOnUse"
+            x1="12"
+            x2="188"
+          >
+            <stop stopColor="var(--theme-accent)" />
+            <stop offset="1" stopColor="var(--theme-highlight)" />
+          </linearGradient>
+          <clipPath id={id + '-segments'}>
+            {Array.from({ length: 24 }, (_, i) => (
+              <rect key={i} x={12 + i * 7.4} y="97" width="5.6" height="24" />
+            ))}
+          </clipPath>
+        </defs>
+        {round ? (
+          <>
+            {style !== 'classic' && (
+              <g className="bezel">
+                <circle cx="100" cy="97" r="93" />
+                <circle cx="100" cy="97" r="89" />
+                {style === 'chrono' && (
+                  <circle cx="100" cy="97" r="49" className="inner-ring" />
+                )}
+              </g>
+            )}
+            <path
+              className="rim"
+              d={dialPath}
+              transform="translate(100 91) scale(1.085) translate(-100 -91)"
+            />
+            <path className="track" d={dialPath} />
+            <path className="arc" ref={arc} pathLength="100" d={dialPath} />
+            <path
+              className="range-sectors"
+              d={dialPath}
+              pathLength="100"
+              strokeDasharray="18.8 1.2"
+              transform="translate(100 97) scale(1.085) translate(-100 -97)"
+            />
+            <g className="ticks">{ticks}</g>
+            {graduations}
+            <polygon
+              ref={pointer}
+              className="pointer"
+              points="90,95 175,96 182,97 175,98 90,100"
+              visibility={value === null ? 'hidden' : 'visible'}
+            />
+            <circle className="hub" cx="100" cy="97" r="7" />
+            <circle className="spindle" cx="100" cy="97" r="2.5" />
+            <path
+              className="odometer"
+              d="M65 106 H135 L141 113 V144 H59 V113 Z"
+            />
+          </>
+        ) : (
+          <>
+            {style === 'cyber' && (
+              <path
+                className="hull"
+                d="M7 125V63L49 20H150L194 64V126L174 146H27Z"
+              />
+            )}
+            {style === 'digital' && (
+              <path className="hull" d="M8 140L8 122L60 35H193V55H69L19 140Z" />
+            )}
+            <g
+              className="digital-track"
+              clipPath={
+                style === 'formula' ? 'url(#' + id + '-segments)' : undefined
+              }
+            >
+              <path className="track" d={path} />
+              <path
+                ref={arc}
+                className="arc"
+                d={path}
+                pathLength="100"
+                style={{
+                  stroke:
+                    style === 'formula' ? 'url(#' + id + '-zones)' : undefined,
+                }}
+              />
+            </g>
+            {style === 'formula' && (
+              <defs>
+                <linearGradient
+                  id={id + '-zones'}
+                  gradientUnits="userSpaceOnUse"
+                  x1="12"
+                  x2="188"
+                >
+                  <stop offset="0" stopColor="#22C55E" />
+                  <stop offset=".76" stopColor="#22C55E" />
+                  <stop offset=".76" stopColor="#EAB308" />
+                  <stop offset=".94" stopColor="#EAB308" />
+                  <stop offset=".94" stopColor="#EF4444" />
+                </linearGradient>
+              </defs>
+            )}
+            {style !== 'formula' && (
+              <g className="ruler">
+                {Array.from({ length: 15 }, (_, i) => (
+                  <line
+                    key={i}
+                    x1={47 + i * 8}
+                    x2={47 + i * 8}
+                    y1="136"
+                    y2={i % 5 === 0 ? 128 : 132}
+                  />
+                ))}
+              </g>
+            )}
+          </>
+        )}
+        <text
+          className="reading"
+          x="100"
+          y={round ? 135 : style === 'formula' ? 83 : 108}
+        >
           <tspan ref={number} />
-          {value !== null && <tspan className="percent" dx="2">%</tspan>}
+          {value !== null && (
+            <tspan className="percent" dx="2">
+              %
+            </tspan>
+          )}
         </text>
         <text className="dial-label" x="100" y="155">
           {value === null ? 'NO READING' : 'UTILIZATION'}
         </text>
       </svg>
-      <div className="temperature" data-level={level(temp, gpu ? gpuThermalLimits : cpuThermalLimits)}>
+      <div
+        className="temperature"
+        data-level={level(temp, gpu ? gpuThermalLimits : cpuThermalLimits)}
+      >
         <Thermometer />
         {temp === null ? 'Unavailable' : temp + ' °C'}
       </div>
@@ -231,10 +375,12 @@ function Scope({
 }
 
 export const Performance = memo(function Performance({
+  appearance = defaults,
   history,
   latest,
   reduced,
 }: {
+  appearance?: Appearance
   history: (Sample | null)[]
   latest: Sample
   reduced: boolean
@@ -242,11 +388,32 @@ export const Performance = memo(function Performance({
   const usage = (latest.used / latest.total) * 100
   const pct = Math.round(usage)
   return (
-    <div className="performance">
+    <div
+      className="performance"
+      data-style={appearance.performance}
+      style={themeTokens(
+        performanceStyles[appearance.performance],
+        appearance.glow,
+      )}
+    >
       <div className="load-bank">
-        <Dial value={latest.cpu} temp={latest.cpuTemp} reduced={reduced} />
-        <Dial gpu value={latest.gpu} temp={latest.gpuTemp} reduced={reduced} />
-        <article className="memory instrument" data-level={level(usage, loadLimits)}>
+        <Dial
+          style={appearance.performance}
+          value={latest.cpu}
+          temp={latest.cpuTemp}
+          reduced={reduced}
+        />
+        <Dial
+          style={appearance.performance}
+          gpu
+          value={latest.gpu}
+          temp={latest.gpuTemp}
+          reduced={reduced}
+        />
+        <article
+          className="memory instrument"
+          data-level={level(usage, loadLimits)}
+        >
           <div className="scope-title">
             <h2>
               <MemoryStick />
@@ -259,7 +426,11 @@ export const Performance = memo(function Performance({
               <i key={i} className={i < Math.round(pct * 0.4) ? 'lit' : ''} />
             ))}
           </div>
-          <div className="capacity-scale" aria-hidden="true"><span>0</span><span>50</span><span>100%</span></div>
+          <div className="capacity-scale" aria-hidden="true">
+            <span>0</span>
+            <span>50</span>
+            <span>100%</span>
+          </div>
           <div className="ram-caption">
             <b>{mono(latest.used / 1024 ** 3)} GiB</b> used <span>/</span>{' '}
             {latest.total / 1024 ** 3} GiB total

@@ -1,0 +1,399 @@
+﻿/* Appearance controls use the same palette tokens as the full instruments. */
+dialog {
+  width: min(94vw, 540px);
+  max-height: 90svh;
+  overflow: auto;
+}
+.appearance {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.appearance fieldset {
+  margin: 12px 0;
+  border: 0;
+  padding: 0;
+}
+.appearance legend {
+  color: var(--muted);
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.preset-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.preset-list button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  background: var(--theme-bg);
+  color: #eaf6ff;
+  border: 1px solid #415167;
+  font: 11px var(--mono);
+  padding: 4px;
+}
+.preset-list svg {
+  width: 55px;
+  height: 25px;
+}
+.preset-list button[aria-pressed='true'] {
+  outline: 2px solid var(--ice);
+  outline-offset: -2px;
+}
+.appearance input[type='range'] {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  accent-color: var(--cyan);
+}
+.appearance .reset {
+  border: 1px solid var(--border);
+}
+.performance .arc {
+  filter: drop-shadow(0 0 calc(var(--glow-radius) * 0.5) var(--signal));
+}
+main[data-mode='gradient'] .performance .face[data-level='normal'] .arc {
+  stroke: var(--dial-gradient);
+}
+main[data-mode='gradient']
+  .performance
+  .memory[data-level='normal']
+  .segments
+  .lit {
+  background: linear-gradient(
+    135deg,
+    var(--theme-accent),
+    var(--theme-highlight)
+  );
+}
+.performance:not([data-style='classic']) {
+  --blue: var(--theme-accent);
+  --ice: var(--theme-ink);
+  --cyan: var(--theme-highlight);
+  --normal-zone: var(--theme-accent);
+  background: var(--theme-surface);
+  color: var(--theme-ink);
+  border-color: var(--theme-surface);
+}
+.performance:not([data-style='classic'])
+  :is(.load-bank, .scope, .memory, .plot svg) {
+  background-color: var(--theme-bg);
+}
+.performance:not([data-style='classic']) .dial {
+  background-color: var(--theme-bg);
+}
+.performance:not([data-style='classic']) .face .pointer {
+  fill: var(--theme-accent);
+}
+.performance:not([data-style='classic']) .temperature[data-level='normal'] {
+  color: #d3dce4;
+}
+.performance:not([data-style='classic']) .scope .blue {
+  --signal: color-mix(in srgb, var(--theme-accent) 65%, white);
+}
+.bezel circle {
+  fill: var(--theme-bg);
+  stroke: var(--theme-surface);
+  stroke-width: 5;
+}
+.bezel circle + circle {
+  stroke-width: 1;
+  stroke: #8c9197;
+}
+.performance[data-style='jdm'] .rim {
+  stroke: #6c7278;
+}
+.performance[data-style='jdm'] .arc {
+  stroke-width: 1;
+}
+.performance[data-style='jdm'] .ticks line[data-level='normal'] {
+  stroke: #f2f4f8;
+}
+.performance[data-style='jdm'] .odometer {
+  fill: #24150a;
+  stroke: #745124;
+}
+.performance[data-style='jdm'] .reading {
+  fill: #ffca80;
+  font-style: italic;
+}
+.performance[data-style='jdm'] .segments i {
+  transform: skewX(-32deg);
+}
+.performance[data-style='chrono'] .inner-ring {
+  fill: #1a1919;
+  stroke: #393939;
+}
+.performance[data-style='chrono'] .range-sectors,
+.performance[data-style='chrono'] .odometer {
+  opacity: 0;
+}
+.performance[data-style='chrono'] .dial-limit {
+  font:
+    italic 12px Georgia,
+    serif;
+  fill: white;
+}
+.performance[data-style='chrono'] .ticks line[data-level='normal'] {
+  stroke: #ededed;
+}
+.performance[data-style='chrono'] .pointer {
+  transform-box: view-box;
+}
+.performance[data-style='chrono'] .segments i {
+  transform: none;
+}
+.performance[data-style='chrono'] .arc {
+  stroke-width: 1;
+}
+.digital-track .track,
+.digital-track .arc {
+  stroke-width: 8;
+}
+.face .hull {
+  fill: var(--theme-surface);
+  stroke: var(--theme-highlight);
+  stroke-width: 1;
+}
+.face .ruler {
+  stroke: var(--theme-ink);
+  stroke-width: 1;
+  opacity: 0.65;
+}
+.performance[data-style='digital'] .reading {
+  font:
+    italic 700 54px 'Space Grotesk',
+    sans-serif;
+}
+.performance[data-style='digital'] .digital-track .arc {
+  stroke-width: 10;
+}
+.performance[data-style='digital'] .memory {
+  border-left: 4px solid #f43b40;
+}
+.performance[data-style='formula'] .digital-track path {
+  stroke-width: 18;
+}
+.performance[data-style='formula'] .reading {
+  font: bold 70px var(--mono);
+}
+.performance[data-style='formula'] .segments i {
+  transform: none;
+}
+.performance[data-style='cyber'] .hull {
+  stroke: #5445ff;
+  stroke-width: 3;
+}
+.performance[data-style='cyber'] .face[data-level='normal'] .arc {
+  stroke: var(--dial-gradient);
+}
+.performance[data-style='cyber'] .reading {
+  font: 500 46px var(--mono);
+}
+.media-grid {
+  --phosphor: var(--theme-accent);
+  --aqua: var(--theme-ink);
+  --peak: var(--theme-ink);
+}
+.media-grid[data-style='vintage'] {
+  --aqua: #7cf5ff;
+  --peak: #b9ffff;
+}
+.media-grid:not([data-style='vintage']) {
+  --segment-off: var(--theme-surface);
+  --vfd-border: var(--theme-surface);
+  --muted: color-mix(in srgb, var(--theme-ink) 78%, #a3acb4);
+  background: var(--theme-surface);
+  border-color: color-mix(in srgb, var(--theme-surface) 70%, #919eab);
+}
+.media-grid:not([data-style='vintage'])
+  :is(.instrument, .analyzer-well, .controls) {
+  background: var(--theme-bg);
+}
+.media-grid .player .metadata h2 {
+  text-shadow: 0 0 var(--glow-radius)
+    color-mix(in srgb, var(--phosphor) 60%, transparent);
+}
+.media-grid canvas {
+  filter: drop-shadow(
+    0 0 calc(var(--glow-radius) * 0.4)
+      color-mix(in srgb, var(--phosphor) 26%, transparent)
+  );
+}
+.media-grid:not([data-style='vintage']) .receiver-rail button {
+  background: var(--theme-surface);
+  color: var(--theme-ink);
+}
+.media-grid[data-style='amber'] .metadata h2 {
+  font-family: var(--mono);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .035em;
+  mask-image: repeating-linear-gradient(to bottom, #000 0 3px, #000a 3px 4px);
+}
+.media-grid[data-style='amber'] .analyzer-well {
+  border-inline: 4px double #815a32;
+  padding-inline: 4px;
+}
+.media-grid[data-style='amber'] .controls {
+  gap: 8px;
+}
+.media-grid[data-style='amber'] .controls button {
+  border-radius: 6px;
+  border-color: #87632c;
+}
+.media-grid[data-style='winamp'] {
+  --peak: #ff4330;
+  border: 2px outset #829489;
+}
+.media-grid[data-style='winamp'] .scope-title {
+  background: #15351c;
+  padding-inline: 5px;
+}
+.media-grid[data-style='winamp'] .metadata h2 {
+  font:
+    bold clamp(15px, 2vw, 28px) / 1.1 'Courier New',
+    monospace;
+  letter-spacing: 0.06em;
+}
+.media-grid[data-style='winamp'] .controls button {
+  flex-direction: row;
+  border: 2px outset #748278;
+  border-radius: 0;
+  box-shadow: none;
+}
+.media-grid[data-style='winamp'] .analyzer-well {
+  border: 2px inset #425449;
+}
+.media-grid[data-style='alpine'] {
+  --phosphor: #006bff;
+  --aqua: #00dbff;
+}
+.media-grid[data-style='alpine'] .metadata h2 {
+  color: #80ebff;
+  font-style: italic;
+}
+.media-grid[data-style='alpine'] .controls button {
+  border-radius: 18px 3px;
+  border-color: #006bff;
+}
+.media-grid[data-style='alpine'] .analyzer-well {
+  clip-path: polygon(0 9%, 4% 0, 100% 0, 100% 92%, 96% 100%, 0 100%);
+}
+.media-grid[data-style='analog'] .metadata h2 {
+  font-family: Georgia, serif;
+  text-transform: none;
+  color: #d8e2e9;
+}
+.meter-pair {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  margin: 8px 0;
+}
+.meter-pair svg {
+  background: #cddce4;
+  border: 3px inset #566372;
+  width: calc(50% - 3px);
+  height: auto;
+  max-height: clamp(90px, 18vh, 185px);
+}
+.meter-pair path,
+.meter-pair line {
+  fill: none;
+  stroke: #344656;
+  stroke-width: 1.4;
+}
+.meter-pair .vu-needle {
+  stroke: #185787;
+  stroke-width: 2;
+}
+.meter-pair text {
+  fill: #23333f;
+  text-anchor: middle;
+  font:
+    bold 14px Georgia,
+    serif;
+}
+.meter-pair .vu-unit {
+  font: 8px var(--mono);
+}
+.stereo-meters > small {
+  color: #c8daea;
+  font: 10px var(--mono);
+}
+main[data-mode='gradient'] .meter-pair svg {
+  background: linear-gradient(150deg, #d8e2e9, #7bd5ff);
+}
+.meter-pair svg {
+  box-shadow: 0 0 var(--glow-radius) #7bd5ff50;
+}
+@media (max-width: 670px) {
+  .receiver-rail button span {
+    letter-spacing: 0;
+  }
+}
+.performance
+  .face:is([data-level='caution'], [data-level='critical'])
+  .reading {
+  fill: var(--status-color);
+}
+.media-grid[data-style='amber'] {
+  --aqua: #ffd17c;
+}
+main[data-mode='gradient'] .media-grid progress::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--theme-accent), var(--theme-ink));
+}
+main[data-mode='gradient'] .media-grid progress::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--theme-accent), var(--theme-ink));
+}
+.performance[data-style='chrono'] .bezel circle {
+  fill: #e3e0d7;
+  stroke: #444441;
+}
+.performance[data-style='chrono'] .bezel .inner-ring {
+  fill: #d4d2c9;
+  stroke: #b1b0a9;
+}
+.performance[data-style='chrono'] .ticks line[data-level='normal'] {
+  stroke: #212322;
+}
+.performance[data-style='chrono'] .dial-limit,
+.performance[data-style='chrono'] .dial-label,
+.performance[data-style='chrono'] .face[data-level='normal'] .reading,
+.performance[data-style='chrono'] .percent {
+  fill: #202221;
+}
+.performance[data-style='chrono'] .pointer {
+  stroke: #524821;
+  stroke-width: 1;
+}
+.performance[data-style='chrono']
+  .face:is([data-level='caution'], [data-level='critical'])
+  .odometer {
+  opacity: 1;
+  fill: #181816;
+}
+.performance[data-style='chrono']
+  .face:is([data-level='caution'], [data-level='critical'])
+  .percent {
+  fill: #ededed;
+}
+.performance[data-style='chrono'] .rim {
+  stroke: #4a4a47;
+}
+.performance[data-style='jdm'] .memory[data-level='normal'] .segments .lit {
+  background: #d0d8e2;
+}
+.performance[data-style='chrono'] .face[data-level='unavailable'] .reading {
+  fill: #42494d;
+}
+.performance[data-style='chrono'] .ticks line[data-level='caution'] {
+  stroke: #945600;
+}
+.performance[data-style='chrono'] .ticks line[data-level='critical'] {
+  stroke: #ab3027;
+}
