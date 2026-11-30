@@ -129,6 +129,7 @@ internal static class Program
             foreach (NetworkAdapterInfo nic in last.AvailableNetworkAdapters)
                 sb.AppendLine($"  - [{nic.Id}] {nic.Name}");
 
+            sb.AppendLine($"CpuTemperatureSource: {last.CpuTemperatureSource}");
             sb.AppendLine($"Unavailable: {JsonSerializer.Serialize(last.Metrics.Unavailable, PulsarJson.Options)}");
             sb.AppendLine($"LatestEnvelope: {JsonSerializer.Serialize(provider.LatestMetrics, PulsarJson.Options)}");
         }

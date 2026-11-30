@@ -18,6 +18,7 @@ public sealed class WindowsHardwareMonitor : IDisposable
     private readonly WindowsCpuTimesProvider _cpuTimes = new();
     private readonly WindowsNetworkThroughputProvider _network = new();
     private readonly NvmlGpuProvider _nvml = new();
+    private readonly AsusAcpiCpuTemperatureProvider _asusCpuTemp = new();
     private readonly Computer _computer;
 
     private bool _lhmOpened;
@@ -125,6 +126,18 @@ public sealed class WindowsHardwareMonitor : IDisposable
             cpuUsageReason = cpuUsage is null ? UnavailableReason.WarmingUp : null;
         }
 
+        // Modular CPU temperature provider fallback chain:
+        // 1. LibreHardwareMonitor CPU Package / Core temperature
+        // 2. Read-only ASUS System Control Interface (ATKACPI DSTS 0x00120094)
+        var cpuTempChain = new CompositeCpuTemperatureProvider(
+        [
+            new DirectCpuTempProvider("LibreHardwareMonitor", cpuTemp, cpuTempReason),
+            _asusCpuTemp
+        ]);
+        CpuTemperatureReading resolvedCpuTemp = cpuTempChain.Read();
+        cpuTemp = resolvedCpuTemp.TemperatureC;
+        cpuTempReason = resolvedCpuTemp.UnavailableReasonCode;
+
         // Add any NVML GPUs not already represented by LHM.
         foreach (NvmlGpuReading nv in nvmlReadings)
         {
@@ -197,7 +210,18 @@ public sealed class WindowsHardwareMonitor : IDisposable
             selectedGpuInfo?.Id,
             net.AvailableAdapters,
             net.AdapterId,
-            now);
+            now,
+            resolvedCpuTemp.SourceName);
+    }
+
+    private sealed class DirectCpuTempProvider(
+        string sourceName,
+        double? value,
+        string? unavailableReason) : ICpuTemperatureProvider
+    {
+        public string SourceName { get; } = sourceName;
+        public CpuTemperatureReading TryRead() =>
+            new(value, SourceName, value.HasValue ? null : unavailableReason);
     }
 
     private void ReadLhmSensors(
@@ -376,5 +400,6 @@ public sealed class WindowsHardwareMonitor : IDisposable
         }
 
         _nvml.Dispose();
+        _asusCpuTemp.Dispose();
     }
 }

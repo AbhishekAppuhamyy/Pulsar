@@ -20,4 +20,5 @@ public sealed record HardwareTelemetrySample(
     string? SelectedGpuId,
     IReadOnlyList<NetworkAdapterInfo> AvailableNetworkAdapters,
     string? SelectedNetworkAdapterId,
-    DateTimeOffset SampledAt);
+    DateTimeOffset SampledAt,
+    string CpuTemperatureSource = "Unavailable");

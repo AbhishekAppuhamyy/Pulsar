@@ -48,6 +48,11 @@ function emptyHistory(): (Sample | null)[] {
 function App() {
   const [liveToken] = useState<string | null>(() => readLivePreviewToken())
   const isLive = liveToken !== null
+  useEffect(() => {
+    document.title = isLive
+      ? 'Pulsar · Live telemetry'
+      : 'Pulsar · Fixture preview'
+  }, [isLive])
 
   const slider = useRef<Slider | null>(null)
   const settings = useRef<HTMLDialogElement>(null)

@@ -167,7 +167,8 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
                 availableNetworkAdapters = hw?.AvailableNetworkAdapters ?? Array.Empty<NetworkAdapterInfo>(),
                 selectedNetworkAdapterId = hw?.SelectedNetworkAdapterId,
                 availableRamBytes = hw?.AvailableRamBytes,
-                ramUsagePct = hw?.RamUsagePct
+                ramUsagePct = hw?.RamUsagePct,
+                cpuTemperatureSource = hw?.CpuTemperatureSource ?? "Unavailable"
             };
 
             context.Response.ContentType = "application/json; charset=utf-8";

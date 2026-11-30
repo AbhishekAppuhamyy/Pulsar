@@ -572,7 +572,7 @@ public sealed class ConnectionWindow : Window
 
         _telemetrySummaryText.Text =
             $"Computer:   {_telemetry.ComputerName} (NVML fallback: {(_telemetry.IsNvmlAvailable ? "Available" : "Unavailable")})\n" +
-            $"CPU:        {(m.Cpu.UsagePct.HasValue ? $"{m.Cpu.UsagePct.Value:F1}%" : "N/A")} · Temp: {cpuTemp}\n" +
+            $"CPU:        {(m.Cpu.UsagePct.HasValue ? $"{m.Cpu.UsagePct.Value:F1}%" : "N/A")} · Temp: {cpuTemp} [{sample.CpuTemperatureSource}]\n" +
             $"GPU:        {m.Gpu.Name ?? "Unavailable"} · Load: {gpuLoad} · Temp: {gpuTemp}\n" +
             $"RAM:        {ramPct} ({ramUsed} used / {ramAvail} available / {ramTotal} total)\n" +
             $"Network:    {m.Network.AdapterName ?? "Unavailable"} · Down: {FormatRate(m.Network.RxBytesPerSec)} · Up: {FormatRate(m.Network.TxBytesPerSec)}\n" +
