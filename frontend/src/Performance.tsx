@@ -95,29 +95,62 @@ function Dial({
         : 'M12 109 H188'
   const number = useRef<SVGTSpanElement>(null)
   const arc = useRef<SVGPathElement>(null)
-  const pointer = useRef<SVGPolygonElement>(null)
-  const displayed = useRef(value ?? 0)
+  const pointer = useRef<SVGGElement>(null)
+  const displayed = useRef(0)
+  const hasSwept = useRef(false)
+
   useEffect(() => {
     function draw(v: number) {
       displayed.current = v
-      number.current!.textContent = value === null ? '—' : String(Math.round(v))
-      arc.current!.style.strokeDasharray = v + ' 100'
+      if (number.current) {
+        number.current.textContent =
+          value === null ? '—' : String(Math.round(v))
+      }
+      if (arc.current) {
+        arc.current.style.strokeDasharray = v + ' 100'
+      }
       pointer.current?.setAttribute(
         'transform',
         `rotate(${145 + 2.5 * v} 100 97)`,
       )
     }
+
     if (reduced || value === null) {
+      hasSwept.current = true
       draw(value ?? 0)
       return
     }
+
+    // Restrained mechanical ignition sweep once on initial mount for round automotive dials.
+    if (round && !hasSwept.current) {
+      hasSwept.current = true
+      const target = value
+      const sweepUp = animate(0, 100, {
+        duration: 0.28,
+        ease: [0.33, 1, 0.68, 1],
+        onUpdate: draw,
+      })
+      let sweepDown: ReturnType<typeof animate> | null = null
+      void sweepUp.then(() => {
+        sweepDown = animate(100, target, {
+          duration: 0.36,
+          ease: [0.22, 1, 0.36, 1],
+          onUpdate: draw,
+        })
+      })
+      return () => {
+        sweepUp.stop()
+        sweepDown?.stop()
+      }
+    }
+
     const animation = animate(displayed.current, value, {
-      duration: 0.38,
+      duration: 0.34,
       ease: [0.22, 1, 0.36, 1],
       onUpdate: draw,
     })
     return () => animation.stop()
-  }, [value, reduced, style])
+  }, [value, reduced, style, round])
   const name = gpu ? 'GPU' : 'CPU'
   const Icon = gpu ? CircuitBoard : Cpu
   return (
@@ -158,13 +191,33 @@ function Dial({
           </linearGradient>
           {style === 'defi' && (
             <>
-              <radialGradient id={id + '-defi-face'} cx="50%" cy="44%" r="58%">
+              <linearGradient
+                id={id + '-defi-bezel'}
+                x1="0"
+                y1="0"
+                x2="1"
+                y2="1"
+              >
+                <stop offset="0%" stopColor="#7C8594" />
+                <stop offset="28%" stopColor="#262D38" />
+                <stop offset="56%" stopColor="#586272" />
+                <stop offset="82%" stopColor="#1B202A" />
+                <stop offset="100%" stopColor="#454E5C" />
+              </linearGradient>
+              <radialGradient id={id + '-defi-face'} cx="50%" cy="46%" r="54%">
                 <stop offset="0%" stopColor="#FFFFFF" />
-                <stop offset="72%" stopColor="#F1F6FD" />
-                <stop offset="100%" stopColor="#D7E5F7" />
+                <stop offset="74%" stopColor="#F5F8FD" />
+                <stop offset="92%" stopColor="#DCE6F4" />
+                <stop offset="100%" stopColor="#B8C9E0" />
+              </radialGradient>
+              <radialGradient id={id + '-defi-hub'} cx="38%" cy="34%" r="65%">
+                <stop offset="0%" stopColor="#6D7A8E" />
+                <stop offset="55%" stopColor="#1E2736" />
+                <stop offset="100%" stopColor="#0A0F18" />
               </radialGradient>
               <linearGradient id={id + '-defi-lens'} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.62" />
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.46" />
+                <stop offset="65%" stopColor="#FFFFFF" stopOpacity="0.1" />
                 <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
               </linearGradient>
             </>
@@ -179,11 +232,20 @@ function Dial({
           <>
             {style !== 'classic' && (
               <g className="bezel">
-                <circle cx="100" cy="97" r="93" />
                 <circle
                   cx="100"
                   cy="97"
-                  r="89"
+                  r="94"
+                  style={
+                    style === 'defi'
+                      ? { stroke: 'url(#' + id + '-defi-bezel)' }
+                      : undefined
+                  }
+                />
+                <circle
+                  cx="100"
+                  cy="97"
+                  r="88.5"
                   style={
                     style === 'defi'
                       ? { fill: 'url(#' + id + '-defi-face)' }
@@ -192,12 +254,8 @@ function Dial({
                 />
                 {style === 'defi' && (
                   <>
-                    <circle cx="100" cy="97" r="85" className="defi-ring" />
-                    <path
-                      className="lens-glare"
-                      d="M 38 45 A 78 78 0 0 1 162 45 Q 100 68 38 45 Z"
-                      style={{ fill: 'url(#' + id + '-defi-lens)' }}
-                    />
+                    <circle cx="100" cy="97" r="85.5" className="defi-ring" />
+                    <circle cx="100" cy="97" r="82.5" className="defi-inner-halo" />
                   </>
                 )}
                 {style === 'chrono' && (
@@ -221,18 +279,61 @@ function Dial({
             />
             <g className="ticks">{ticks}</g>
             {graduations}
-            <polygon
+            <g
               ref={pointer}
-              className="pointer"
-              points="90,95 175,96 182,97 175,98 90,100"
+              className="needle-group"
               visibility={value === null ? 'hidden' : 'visible'}
+            >
+              <polygon
+                className="pointer"
+                points={
+                  style === 'defi'
+                    ? '82,94.4 174,96.1 183,97 174,97.9 82,99.6'
+                    : '90,95 175,96 182,97 175,98 90,100'
+                }
+              />
+              {style === 'defi' && (
+                <line
+                  className="needle-spine"
+                  x1="92"
+                  y1="97"
+                  x2="177"
+                  y2="97"
+                />
+              )}
+            </g>
+            <circle
+              className="hub"
+              cx="100"
+              cy="97"
+              r={style === 'defi' ? 10.5 : 7}
+              style={
+                style === 'defi'
+                  ? { fill: 'url(#' + id + '-defi-hub)' }
+                  : undefined
+              }
             />
-            <circle className="hub" cx="100" cy="97" r="7" />
-            <circle className="spindle" cx="100" cy="97" r="2.5" />
+            <circle
+              className="spindle"
+              cx="100"
+              cy="97"
+              r={style === 'defi' ? 3.2 : 2.5}
+            />
             <path
               className="odometer"
-              d="M65 106 H135 L141 113 V144 H59 V113 Z"
+              d={
+                style === 'defi'
+                  ? 'M70 110 H130 L134 115 V144 H66 V115 Z'
+                  : 'M65 106 H135 L141 113 V144 H59 V113 Z'
+              }
             />
+            {style === 'defi' && (
+              <path
+                className="lens-glare"
+                d="M 35 46 A 79 79 0 0 1 165 46 Q 100 67 35 46 Z"
+                style={{ fill: 'url(#' + id + '-defi-lens)' }}
+              />
+            )}
           </>
         ) : (
           <>

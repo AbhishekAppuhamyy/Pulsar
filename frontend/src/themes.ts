@@ -29,9 +29,9 @@ export const performanceStyles = {
     '#FFB020',
   ),
   defi: preset(
-    'Defi Gauge',
-    '#060C18',
-    '#142238',
+    'Defi Blue & White',
+    '#070A10',
+    '#151B24',
     '#EAF3FF',
     '#0B66FF',
     '#38BDF8',
