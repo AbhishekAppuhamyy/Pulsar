@@ -58,13 +58,16 @@ public sealed class LocalDiagnosticPreviewHost : IAsyncDisposable
         }
     }
 
-    public static string? LocateFrontendDistDirectory()
+    public static FrontendAssetResolution? ResolveFrontendAssets()
     {
-        string? dist = typeof(LocalDiagnosticPreviewHost).Assembly
+        string? devDist = typeof(LocalDiagnosticPreviewHost).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(attribute => attribute.Key == "DiagnosticFrontendDist").Value;
-        return dist is not null && File.Exists(Path.Combine(dist, "index.html")) ? dist : null;
+            .FirstOrDefault(attribute => attribute.Key == "DiagnosticFrontendDist")?.Value;
+        return FrontendAssetLocator.Resolve(AppContext.BaseDirectory, devDist);
     }
+
+    public static string? LocateFrontendDistDirectory() =>
+        ResolveFrontendAssets()?.DirectoryPath;
 
     public async Task<string> StartAsync(int preferredPort = DefaultPort, CancellationToken cancellationToken = default)
     {

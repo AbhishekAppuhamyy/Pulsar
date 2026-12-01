@@ -14,6 +14,17 @@ public sealed class ConnectionRegistry
     private readonly Lock _gate = new();
     private readonly Dictionary<string, RegisteredConnection> _connections = new(StringComparer.Ordinal);
 
+    public int TotalActiveConnections
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _connections.Count;
+            }
+        }
+    }
+
     public bool HasSpectrumSubscribers
     {
         get

@@ -2,18 +2,29 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <OutputType>WinExe</OutputType>
+    <AssemblyName>Pulsar.Desktop</AssemblyName>
+    <Product>Pulsar</Product>
+    <Version>0.7.0</Version>
+    <InformationalVersion>0.7.0-phase7</InformationalVersion>
+    <ApplicationIcon>Assets\Pulsar.ico</ApplicationIcon>
     <FrontendRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../frontend'))</FrontendRoot>
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
     <AssemblyMetadata Include="DiagnosticFrontendDist" Value="$(FrontendRoot)/dist" />
+    <Resource Include="Assets\Pulsar.ico" />
+    <Resource Include="Assets\pulsar-icon-256.png" />
+    <Content Include="Assets\Pulsar.ico" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Pulsar.Server/Pulsar.Server.csproj" />
     <ProjectReference Include="../Pulsar.Core/Pulsar.Core.csproj" />
     <PackageReference Include="LibreHardwareMonitorLib" />
     <PackageReference Include="NAudio.Wasapi" />
   </ItemGroup>
-  <Target Name="BuildDiagnosticFrontend" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+  <Target Name="BuildDiagnosticFrontend" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipFrontendBuild)' != 'true'">
     <Exec WorkingDirectory="$(FrontendRoot)" Command="npm.cmd run build" />
   </Target>
 </Project>

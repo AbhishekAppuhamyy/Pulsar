@@ -12,6 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/core": "7.6.11",
     "@fontsource/jetbrains-mono": "5.2.8",
     "@fontsource/space-grotesk": "5.2.10",
     "lucide-react": "0.552.0",
@@ -19,6 +21,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "7.6.11",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "@vitejs/plugin-react": "6.3.0",

@@ -8,6 +8,11 @@ import {
   type MusicThemeId,
   type PerformanceThemeId,
 } from '../state/appearance'
+import type {
+  AndroidAppInfo,
+  MobileDisplayPrefs,
+  OrientationPref,
+} from '../transport/androidBridge'
 import type { Scenario } from '../transport/fixtures'
 import type {
   GpuAdapterOption,
@@ -18,6 +23,7 @@ import type {
 export function SettingsModal({
   dialogRef,
   isLive,
+  isAndroid = false,
   appearance,
   onAppearanceChange,
   scenario,
@@ -31,9 +37,16 @@ export function SettingsModal({
   availableMediaSessions,
   selectedMediaSessionId,
   onSelectMediaSession,
+  mobilePrefs,
+  onMobilePrefsChange,
+  onOpenAndroidConnect,
+  onDisconnectAndroid,
+  androidConnected = false,
+  androidAppInfo = null,
 }: {
   dialogRef: React.RefObject<HTMLDialogElement | null>
   isLive: boolean
+  isAndroid?: boolean
   appearance: AppearancePrefs
   onAppearanceChange: (next: AppearancePrefs) => void
   scenario: Scenario
@@ -47,6 +60,12 @@ export function SettingsModal({
   availableMediaSessions: MediaSessionOption[]
   selectedMediaSessionId: string | null
   onSelectMediaSession: (id: string) => void
+  mobilePrefs?: MobileDisplayPrefs
+  onMobilePrefsChange?: (next: MobileDisplayPrefs) => void
+  onOpenAndroidConnect?: () => void
+  onDisconnectAndroid?: () => void
+  androidConnected?: boolean
+  androidAppInfo?: AndroidAppInfo | null
 }) {
   return (
     <dialog
@@ -163,7 +182,140 @@ export function SettingsModal({
           </label>
         </div>
 
-        {isLive ? (
+        {isAndroid && mobilePrefs && onMobilePrefsChange ? (
+          <fieldset className="preset-group">
+            <legend>Mobile Display &amp; Connection</legend>
+            <div className="device-controls">
+              <label>
+                Orientation lock
+                <select
+                  value={mobilePrefs.orientation}
+                  onChange={(e) =>
+                    onMobilePrefsChange({
+                      ...mobilePrefs,
+                      orientation: e.target.value as OrientationPref,
+                    })
+                  }
+                >
+                  <option value="system">System auto-rotate</option>
+                  <option value="landscape">Landscape</option>
+                  <option value="portrait">Portrait</option>
+                </select>
+              </label>
+
+              <label>
+                Default dashboard on launch
+                <select
+                  value={String(mobilePrefs.defaultScreen)}
+                  onChange={(e) =>
+                    onMobilePrefsChange({
+                      ...mobilePrefs,
+                      defaultScreen: e.target.value === '1' ? 1 : 0,
+                    })
+                  }
+                >
+                  <option value="0">Performance</option>
+                  <option value="1">Now Playing</option>
+                </select>
+              </label>
+
+              <label>
+                Dashboard brightness (
+                {mobilePrefs.brightness < 0
+                  ? 'System'
+                  : `${Math.round(mobilePrefs.brightness * 100)}%`}
+                )
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={
+                    mobilePrefs.brightness < 0
+                      ? 0
+                      : Math.round(mobilePrefs.brightness * 100)
+                  }
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    onMobilePrefsChange({
+                      ...mobilePrefs,
+                      brightness: v <= 4 ? -1 : v / 100,
+                    })
+                  }}
+                />
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={mobilePrefs.fullscreen}
+                  onChange={(e) =>
+                    onMobilePrefsChange({
+                      ...mobilePrefs,
+                      fullscreen: e.target.checked,
+                    })
+                  }
+                />
+                <span>Immersive fullscreen</span>
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={mobilePrefs.keepAwake}
+                  onChange={(e) =>
+                    onMobilePrefsChange({
+                      ...mobilePrefs,
+                      keepAwake: e.target.checked,
+                    })
+                  }
+                />
+                <span>Keep screen awake while dashboard is visible</span>
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={mobilePrefs.autoReconnect}
+                  onChange={(e) =>
+                    onMobilePrefsChange({
+                      ...mobilePrefs,
+                      autoReconnect: e.target.checked,
+                    })
+                  }
+                />
+                <span>Auto-reconnect to last paired PC</span>
+              </label>
+
+              <div className="android-settings-actions">
+                {onOpenAndroidConnect && (
+                  <button
+                    type="button"
+                    className="android-btn primary compact"
+                    onClick={onOpenAndroidConnect}
+                  >
+                    Saved PCs / Pair PC
+                  </button>
+                )}
+                {androidConnected && onDisconnectAndroid && (
+                  <button
+                    type="button"
+                    className="android-btn secondary compact"
+                    onClick={onDisconnectAndroid}
+                  >
+                    Disconnect
+                  </button>
+                )}
+              </div>
+
+              {androidAppInfo && (
+                <div className="android-app-meta">
+                  Pulsar Mobile v{androidAppInfo.versionName} (SDK{' '}
+                  {androidAppInfo.androidSdk}) · {androidAppInfo.deviceModel}
+                </div>
+              )}
+            </div>
+          </fieldset>
+        ) : isLive ? (
           <div className="device-controls">
             {availableGpus.length > 0 && (
               <label>

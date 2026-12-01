@@ -818,3 +818,227 @@ svg {
 }
 
 .pod-title svg { filter: drop-shadow(0 0 var(--instrument-glow) currentColor); }
+
+/* ===== ANDROID MOBILE CONNECTION & SAFE AREA ===== */
+.host-chip.interactive {
+  cursor: pointer;
+}
+
+.android-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, env(safe-area-inset-top))
+    max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
+  background: rgba(4, 7, 11, 0.92);
+}
+
+.android-sheet {
+  width: min(100%, 480px);
+  max-height: 92svh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 10px;
+  background: #0c1017;
+  border: 1px solid #283446;
+  color: #eef4ff;
+}
+
+.android-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #1d2634;
+}
+
+.android-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 12px var(--mono);
+  letter-spacing: 0.12em;
+  color: #7dd3fc;
+}
+
+.android-brand svg {
+  width: 16px;
+  height: 16px;
+}
+
+.android-close-btn {
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: #17202e;
+  border: 1px solid #2f3d52;
+  color: #dbe7f5;
+  font: 600 11px var(--mono);
+}
+
+.android-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font: 12px/1.4 var(--mono);
+}
+
+.android-alert svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.android-alert.info {
+  background: #102033;
+  border: 1px solid #264d73;
+  color: #bae6fd;
+}
+
+.android-alert.error {
+  background: #2b1218;
+  border: 1px solid #7f1d1d;
+  color: #fecaca;
+}
+
+.confirm-code {
+  font: 700 22px var(--mono);
+  letter-spacing: 0.2em;
+  color: #38bdf8;
+  margin-bottom: 4px;
+}
+
+.android-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.04em;
+  border: 1px solid transparent;
+}
+
+.android-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.android-btn.primary {
+  background: #0ea5e9;
+  color: #04101c;
+  border-color: #38bdf8;
+}
+
+.android-btn.secondary {
+  background: #171f2c;
+  color: #dbe7f5;
+  border-color: #2d3a4f;
+}
+
+.android-btn.danger {
+  background: #261318;
+  color: #fca5a5;
+  border-color: #5c222a;
+}
+
+.android-btn.compact {
+  min-height: 36px;
+  padding: 0 10px;
+}
+
+.android-hosts-section h3 {
+  margin: 4px 0 8px;
+  font: 600 11px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8ea1b8;
+}
+
+.android-empty {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #090d14;
+  border: 1px dashed #253042;
+  font: 12px/1.45 var(--mono);
+  color: #8ea1b8;
+}
+
+.android-host-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.android-host-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #111722;
+  border: 1px solid #243043;
+}
+
+.android-host-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.android-host-info svg {
+  width: 18px;
+  height: 18px;
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.android-host-info strong {
+  display: block;
+  font: 600 13px var(--mono);
+  color: #f1f5f9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.android-host-info small {
+  display: block;
+  font: 11px var(--mono);
+  color: #8ea1b8;
+}
+
+.android-host-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.android-settings-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.android-app-meta {
+  font: 11px var(--mono);
+  color: #7d90a8;
+  padding-top: 4px;
+}

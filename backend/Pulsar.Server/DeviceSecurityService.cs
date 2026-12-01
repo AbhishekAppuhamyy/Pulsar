@@ -479,6 +479,59 @@ public sealed class DeviceSecurityService
         return true;
     }
 
+    public bool RenameDevice(string deviceId, string? newName)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || !CryptoHelpers.TryNormalizeDeviceName(newName, out string normalized))
+            return false;
+
+        lock (_gate)
+        {
+            if (!_grants.TryGetValue(deviceId, out DeviceGrant? existing) || existing.Revoked)
+                return false;
+
+            if (string.Equals(existing.DeviceName, normalized, StringComparison.Ordinal))
+                return true;
+
+            DeviceGrant renamed = existing with { DeviceName = normalized };
+            var updated = new Dictionary<string, DeviceGrant>(_grants, StringComparer.Ordinal)
+            {
+                [deviceId] = renamed
+            };
+
+            _grantStore.SaveAll(updated.Values.ToList());
+            _grants[deviceId] = renamed;
+        }
+
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    public int DisconnectDevice(string deviceId, Action<bool>? onSpectrumInterestChanged = null)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+            return 0;
+
+        IReadOnlyList<Action> toAbort;
+        bool hasSpectrum;
+        lock (_gate)
+        {
+            toAbort = _connections.RemoveConnectionsForDevice(deviceId, out hasSpectrum);
+        }
+
+        if (toAbort.Count == 0)
+            return 0;
+
+        onSpectrumInterestChanged?.Invoke(hasSpectrum);
+        foreach (Action abort in toAbort)
+        {
+            try { abort(); }
+            catch { /* Best-effort connection abort */ }
+        }
+
+        StateChanged?.Invoke();
+        return toAbort.Count;
+    }
+
     public int SweepExpiredSessions(Action<bool>? onSpectrumInterestChanged = null)
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();

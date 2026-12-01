@@ -3,7 +3,11 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Pulsar.Core;
+using Pulsar.Desktop.Services;
+using Pulsar.Desktop.UI;
 using Pulsar.Server;
 
 namespace Pulsar.Desktop;
@@ -63,21 +67,96 @@ internal static class Program
             return 0;
         }
 
+        if (args is ["--screenshot-ui", var shotDir])
+        {
+            return CaptureDesktopScreenshots(shotDir);
+        }
+
+        // Standard-user single-instance guard for the interactive GUI application.
+        // CLI diagnostic modes above intentionally bypass this so developers can run checks independently.
+        using SingleInstanceCoordinator singleInstance = SingleInstanceCoordinator.Acquire();
+        if (!singleInstance.IsPrimaryInstance)
+        {
+            singleInstance.SignalExistingInstance();
+            return 0;
+        }
+
+        bool startMinimizedArg = args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+
         var grantStore = new DpapiDeviceGrantStore();
         var identityStore = new FileHostIdentityStore();
         var telemetryProvider = new WindowsTelemetryProvider();
         telemetryProvider.Start();
 
+        var host = new PulsarServerHostWrapper(grantStore, identityStore, telemetryProvider);
+        var certStore = new WindowsCertificateStore();
+        var controller = new DesktopController(host.Host, certStore, telemetryProvider);
+
         try
         {
-            using var host = new PulsarServerHostWrapper(grantStore, identityStore, telemetryProvider);
-            var certStore = new WindowsCertificateStore();
-
-            var window = new ConnectionWindow(host.Host, certStore, telemetryProvider);
-            return new Application().Run(window);
+            bool startMinimized = startMinimizedArg || controller.Settings.StartMinimized;
+            var app = new System.Windows.Application
+            {
+                ShutdownMode = ShutdownMode.OnMainWindowClose
+            };
+            var window = new MainShellWindow(controller, startMinimized);
+            singleInstance.StartListening(() => window.Dispatcher.BeginInvoke(window.RestoreFromTray));
+            return app.Run(window);
         }
         finally
         {
+            controller.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            host.Dispose();
+            telemetryProvider.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    private static int CaptureDesktopScreenshots(string outputDir)
+    {
+        Directory.CreateDirectory(outputDir);
+        var grantStore = new DpapiDeviceGrantStore();
+        var identityStore = new FileHostIdentityStore();
+        var telemetryProvider = new WindowsTelemetryProvider();
+        telemetryProvider.Start();
+
+        var host = new PulsarServerHostWrapper(grantStore, identityStore, telemetryProvider);
+        var certStore = new WindowsCertificateStore();
+        var controller = new DesktopController(host.Host, certStore, telemetryProvider);
+
+        try
+        {
+            var app = new System.Windows.Application();
+            var window = new MainShellWindow(controller, startMinimized: false);
+            window.Loaded += (_, _) =>
+            {
+                window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+                {
+                    foreach (DesktopSection section in Enum.GetValues<DesktopSection>())
+                    {
+                        window.NavigateTo(section);
+                        window.UpdateLayout();
+                        var rtb = new RenderTargetBitmap(
+                            (int)Math.Ceiling(window.ActualWidth),
+                            (int)Math.Ceiling(window.ActualHeight),
+                            96,
+                            96,
+                            PixelFormats.Pbgra32);
+                        rtb.Render(window);
+                        var encoder = new PngBitmapEncoder();
+                        encoder.Frames.Add(BitmapFrame.Create(rtb));
+                        string file = Path.Combine(outputDir, $"desktop-{section.ToString().ToLowerInvariant()}.png");
+                        using var fs = File.Create(file);
+                        encoder.Save(fs);
+                    }
+                    window.ExplicitExit();
+                });
+            };
+            return app.Run(window);
+        }
+        finally
+        {
+            controller.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            host.Dispose();
             telemetryProvider.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }

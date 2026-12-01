@@ -8,6 +8,7 @@ import {
   Monitor,
   Settings2,
 } from 'lucide-react'
+import { AndroidConnectOverlay } from './components/AndroidConnectOverlay'
 import { NowPlayingDashboard } from './components/NowPlayingDashboard'
 import { PerformanceDashboard } from './components/PerformanceDashboard'
 import { SettingsModal } from './components/SettingsModal'
@@ -26,6 +27,18 @@ import {
   sameMediaData,
 } from './state/dashboardStore'
 import {
+  loadMobilePrefs,
+  PulsarBridge,
+  saveMobilePrefs,
+  shouldAcceptStreamEnvelope,
+  isAndroidNative,
+  type AndroidAppInfo,
+  type ConnectionStateEvent,
+  type MobileDisplayPrefs,
+  type PairingProgressEvent,
+  type SavedHostInfo,
+} from './transport/androidBridge'
+import {
   fixtureBands,
   sample,
   tracks,
@@ -43,7 +56,11 @@ import {
 import {
   metricsDataToSample,
   readLivePreviewToken,
+  type LiveSpectrumPayload,
   type MediaControlAction,
+  type MediaData,
+  type MetricsData,
+  type StreamEnvelope,
 } from './transport/protocol'
 
 const bootStart = performance.now()
@@ -69,10 +86,15 @@ function fixtureStereo(seconds: number): [number, number] {
 }
 
 export function App() {
+  const [isAndroid] = useState<boolean>(() => isAndroidNative())
   const [liveToken] = useState<string | null>(() => readLivePreviewToken())
   const isLive = liveToken !== null
+  const isRemoteLive = isLive || isAndroid
 
-  const [page, setPage] = useState<0 | 1>(0)
+  const [mobilePrefs, setMobilePrefs] = useState<MobileDisplayPrefs>(loadMobilePrefs)
+  const [page, setPage] = useState<0 | 1>(() =>
+    isAndroidNative() ? loadMobilePrefs().defaultScreen : 0,
+  )
   const [appearance, setAppearance] = useState<AppearancePrefs>(loadAppearance)
   const [systemReduced, setSystemReduced] = useState(() =>
     typeof matchMedia !== 'undefined'
@@ -82,17 +104,35 @@ export function App() {
   const [hidden, setHidden] = useState(() =>
     typeof document !== 'undefined' ? document.hidden : false,
   )
-  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(() =>
+    isAndroidNative() ? loadMobilePrefs().fullscreen : false,
+  )
 
   const [hardware, setHardware] = useState(() =>
     createInitialHardware(
-      isLive ? emptyHistory() : initialFixtureHistory(),
-      isLive ? emptySample : sample(currentTick()),
+      isRemoteLive ? emptyHistory() : initialFixtureHistory(),
+      isRemoteLive ? emptySample : sample(currentTick()),
     ),
   )
   const [processorName, setProcessorName] = useState<string | null>(null)
   const [mediaState, setMediaState] = useState(createInitialMedia)
-  const [conn, setConn] = useState(() => createInitialConnection(isLive))
+  const [conn, setConn] = useState(() => createInitialConnection(isRemoteLive))
+
+  // Android native transport state
+  const [androidHosts, setAndroidHosts] = useState<SavedHostInfo[]>([])
+  const [androidConn, setAndroidConn] = useState<ConnectionStateEvent>({
+    state: 'disconnected',
+    hostId: null,
+    computerName: null,
+    message: null,
+  })
+  const [androidPairing, setAndroidPairing] = useState<PairingProgressEvent | null>(null)
+  const [showAndroidConnect, setShowAndroidConnect] = useState(false)
+  const [androidAppInfo, setAndroidAppInfo] = useState<AndroidAppInfo | null>(null)
+  const androidEpochRef = useRef<string | null>(null)
+  const androidMetricsSeqRef = useRef<number>(-1)
+  const androidMediaSeqRef = useRef<number>(-1)
+  const androidSpectrumSeqRef = useRef<number>(-1)
 
   // Fixture playback state
   const [fixtureTrackIdx, setFixtureTrackIdx] = useState(0)
@@ -113,10 +153,10 @@ export function App() {
   const pageRef = useRef(page)
   pageRef.current = page
   const bufferedHistoryRef = useRef<(Sample | null)[]>(
-    isLive ? emptyHistory() : initialFixtureHistory(),
+    isRemoteLive ? emptyHistory() : initialFixtureHistory(),
   )
   const bufferedSampleRef = useRef<Sample>(
-    isLive ? emptySample : sample(currentTick()),
+    isRemoteLive ? emptySample : sample(currentTick()),
   )
   const bufferedDirtyRef = useRef(false)
 
@@ -124,14 +164,32 @@ export function App() {
 
   // Document title & appearance persistence
   useEffect(() => {
-    document.title = isLive
-      ? 'Pulsar · Live telemetry'
-      : 'Pulsar · Fixture preview'
-  }, [isLive])
+    document.title = isAndroid
+      ? 'Pulsar'
+      : isLive
+        ? 'Pulsar · Live telemetry'
+        : 'Pulsar · Fixture preview'
+  }, [isAndroid, isLive])
 
   useEffect(() => {
     saveAppearance(appearance)
   }, [appearance])
+
+  // Apply & persist Android display preferences
+  useEffect(() => {
+    if (!isAndroid) return
+    saveMobilePrefs(mobilePrefs)
+    setIsFullscreen(mobilePrefs.fullscreen)
+    void PulsarBridge.setDisplayOptions({
+      fullscreen: mobilePrefs.fullscreen,
+      orientation: mobilePrefs.orientation,
+      keepAwake: mobilePrefs.keepAwake,
+      brightness: mobilePrefs.brightness,
+    }).catch(() => {})
+    void PulsarBridge.setAutoReconnect({
+      enabled: mobilePrefs.autoReconnect,
+    }).catch(() => {})
+  }, [isAndroid, mobilePrefs])
 
   // Start & stop the single coordinated AnimationEngine lifecycle
   useEffect(() => {
@@ -176,14 +234,14 @@ export function App() {
 
   // Seed initial fixture performance targets into AnimationEngine
   useEffect(() => {
-    if (isLive) return
+    if (isRemoteLive) return
     const s = bufferedSampleRef.current
     engine.setPerformanceTargets(s.cpu, s.gpu, computeRamPct(s))
-  }, [isLive, engine])
+  }, [isRemoteLive, engine])
 
   // Fixture 1 Hz hardware sampler
   useEffect(() => {
-    if (isLive || hidden) return
+    if (isRemoteLive || hidden) return
     const lost = conn.scenario === 'disconnected'
     const missing = conn.scenario === 'missing'
 
@@ -221,11 +279,11 @@ export function App() {
     tickOnce()
     const id = window.setInterval(tickOnce, 1000)
     return () => clearInterval(id)
-  }, [isLive, hidden, conn.scenario, engine])
+  }, [isRemoteLive, hidden, conn.scenario, engine])
 
   // Fixture 25 Hz audio & stereo generator (feeds AnimationEngine directly, zero React state!)
   useEffect(() => {
-    if (isLive || hidden || page !== 1) return
+    if (isRemoteLive || hidden || page !== 1) return
     const unavailable =
       conn.scenario === 'noAudio' || conn.scenario === 'disconnected'
     const playing =
@@ -259,7 +317,244 @@ export function App() {
     pushFrame()
     const id = window.setInterval(pushFrame, 40)
     return () => clearInterval(id)
-  }, [isLive, hidden, page, conn.scenario, fixtureClock.playing, fixtureTrackIdx, engine])
+  }, [isRemoteLive, hidden, page, conn.scenario, fixtureClock.playing, fixtureTrackIdx, engine])
+
+  // Android native SignalR/HTTPS bridge lifecycle & event subscriptions
+  useEffect(() => {
+    if (!isAndroid) return
+    let active = true
+    let lastAudioStatus = ''
+    const handles: Array<{ remove: () => Promise<void> }> = []
+
+    const applyMetricsSample = (metrics: MetricsData | null) => {
+      const pt = metrics ? metricsDataToSample(metrics) : emptySample
+      lastGoodTickRef.current = currentTick()
+      engine.setPerformanceTargets(pt.cpu, pt.gpu, computeRamPct(pt))
+      bufferedSampleRef.current = pt
+      const nextHist = [...bufferedHistoryRef.current.slice(1), pt]
+      bufferedHistoryRef.current = nextHist
+      const nextGpuName = metrics?.gpu?.name ?? null
+      if (pageRef.current === 0) {
+        bufferedDirtyRef.current = false
+        setHardware((prev) => ({
+          ...prev,
+          latest: pt,
+          history: nextHist,
+          gpuName: nextGpuName,
+        }))
+      } else {
+        bufferedDirtyRef.current = true
+        setHardware((prev) =>
+          prev.gpuName === nextGpuName ? prev : { ...prev, gpuName: nextGpuName },
+        )
+      }
+    }
+
+    const applyMedia = (nextMedia: MediaData | null) => {
+      setMediaState((prev) => {
+        if (sameMediaData(prev.media, nextMedia)) return prev
+        return {
+          ...prev,
+          media: nextMedia,
+          anchoredAt: performance.now(),
+        }
+      })
+    }
+
+    const applySpectrum = (payload: LiveSpectrumPayload | null) => {
+      if (!payload) {
+        engine.setSpectrumFrame('unavailable', [])
+        engine.setStereoTargets(0, 0, 'unsupported', true)
+        return
+      }
+      const now = performance.now()
+      engine.setSpectrumFrame(payload.state, payload.bands, now)
+      const st = payload.stereo
+      const layout = st?.channelLayout ?? 'unsupported'
+      const isUnavail = payload.state === 'unavailable'
+      engine.setStereoTargets(
+        st?.leftLevel ?? 0,
+        st?.rightLevel ?? 0,
+        layout,
+        isUnavail,
+        now,
+      )
+      const status = `${layout}:${isUnavail}`
+      if (status === lastAudioStatus) return
+      lastAudioStatus = status
+      setMediaState((prev) =>
+        prev.audioUnavailable === isUnavail && prev.stereoLayout === layout
+          ? prev
+          : { ...prev, audioUnavailable: isUnavail, stereoLayout: layout },
+      )
+    }
+
+    const setup = async () => {
+      try {
+        const [info, saved] = await Promise.all([
+          PulsarBridge.getAppInfo(),
+          PulsarBridge.getSavedHosts(),
+        ])
+        if (!active) return
+        setAndroidAppInfo(info)
+        setAndroidHosts(saved.hosts)
+
+        const h1 = await PulsarBridge.addListener('connectionState', (ev) => {
+          if (!active) return
+          setAndroidConn(ev)
+          const isConnected = ev.state === 'connected'
+          setConn((prev) => ({
+            ...prev,
+            connected: isConnected,
+            computerName: ev.computerName ?? prev.computerName,
+            staleAgeSec: isConnected ? 0 : prev.staleAgeSec,
+          }))
+          if (isConnected) {
+            setShowAndroidConnect(false)
+            setAndroidPairing(null)
+            void PulsarBridge.getSavedHosts()
+              .then((res) => {
+                if (active) setAndroidHosts(res.hosts)
+              })
+              .catch(() => {})
+          } else {
+            lastAudioStatus = ''
+            engine.setPerformanceTargets(null, null, null)
+            engine.setSpectrumFrame('unavailable', [])
+            engine.setStereoTargets(0, 0, 'unsupported', true)
+            if (ev.state === 'revoked' || ev.state === 'pinError') {
+              setShowAndroidConnect(true)
+            }
+          }
+        })
+        const h2 = await PulsarBridge.addListener('pairingProgress', (ev) => {
+          if (!active) return
+          setAndroidPairing(ev)
+          if (ev.state === 'approved') {
+            void PulsarBridge.getSavedHosts()
+              .then((res) => {
+                if (active) setAndroidHosts(res.hosts)
+              })
+              .catch(() => {})
+          }
+        })
+        const h3 = await PulsarBridge.addListener('snapshot', ({ json }) => {
+          if (!active) return
+          try {
+            const snap = JSON.parse(json) as {
+              epoch?: string
+              metrics?: StreamEnvelope<MetricsData>
+              media?: StreamEnvelope<MediaData>
+              spectrum?: StreamEnvelope<LiveSpectrumPayload>
+            }
+            const nextEpoch = snap.epoch ?? null
+            androidEpochRef.current = nextEpoch
+            androidMetricsSeqRef.current = snap.metrics?.seq ?? -1
+            androidMediaSeqRef.current = snap.media?.seq ?? -1
+            androidSpectrumSeqRef.current = snap.spectrum?.seq ?? -1
+            setConn((prev) => ({ ...prev, epoch: nextEpoch }))
+            if (snap.metrics?.data) applyMetricsSample(snap.metrics.data)
+            if (snap.media) applyMedia(snap.media.data ?? null)
+            if (snap.spectrum?.data) applySpectrum(snap.spectrum.data)
+          } catch {
+            /* Ignore malformed snapshot frame. */
+          }
+        })
+        const h4 = await PulsarBridge.addListener('metricsUpdated', ({ json }) => {
+          if (!active) return
+          try {
+            const env = JSON.parse(json) as StreamEnvelope<MetricsData>
+            if (
+              !shouldAcceptStreamEnvelope(
+                androidEpochRef.current,
+                androidMetricsSeqRef.current,
+                env.epoch,
+                env.seq,
+              )
+            ) {
+              return
+            }
+            androidMetricsSeqRef.current = env.seq
+            applyMetricsSample(env.data ?? null)
+          } catch {
+            /* Ignore malformed metrics envelope. */
+          }
+        })
+        const h5 = await PulsarBridge.addListener('mediaUpdated', ({ json }) => {
+          if (!active) return
+          try {
+            const env = JSON.parse(json) as StreamEnvelope<MediaData>
+            if (
+              !shouldAcceptStreamEnvelope(
+                androidEpochRef.current,
+                androidMediaSeqRef.current,
+                env.epoch,
+                env.seq,
+              )
+            ) {
+              return
+            }
+            androidMediaSeqRef.current = env.seq
+            applyMedia(env.data ?? null)
+          } catch {
+            /* Ignore malformed media envelope. */
+          }
+        })
+        const h6 = await PulsarBridge.addListener('spectrumFrame', ({ json }) => {
+          if (!active) return
+          try {
+            const env = JSON.parse(json) as StreamEnvelope<LiveSpectrumPayload>
+            if (
+              !shouldAcceptStreamEnvelope(
+                androidEpochRef.current,
+                androidSpectrumSeqRef.current,
+                env.epoch,
+                env.seq,
+              )
+            ) {
+              return
+            }
+            androidSpectrumSeqRef.current = env.seq
+            applySpectrum(env.data ?? null)
+          } catch {
+            /* Ignore malformed spectrum envelope. */
+          }
+        })
+        handles.push(h1, h2, h3, h4, h5, h6)
+
+        const prefs = loadMobilePrefs()
+        if (saved.hosts.length > 0 && prefs.autoReconnect) {
+          setShowAndroidConnect(false)
+          void PulsarBridge.connectHost({ hostId: saved.hosts[0].hostId }).catch(
+            () => {},
+          )
+        } else {
+          setShowAndroidConnect(true)
+        }
+      } catch {
+        if (active) setShowAndroidConnect(true)
+      }
+    }
+
+    void setup()
+    return () => {
+      active = false
+      for (const h of handles) {
+        void h.remove().catch(() => {})
+      }
+    }
+  }, [isAndroid, engine])
+
+  // Android native spectrum subscription (only active when Now Playing is visible & connected)
+  useEffect(() => {
+    if (!isAndroid) return
+    const wantSpectrum = !hidden && page === 1 && androidConn.state === 'connected'
+    void PulsarBridge.setSpectrumEnabled({ enabled: wantSpectrum }).catch(() => {})
+    if (!wantSpectrum) {
+      engine.setSpectrumFrame('unavailable', [])
+      engine.setStereoTargets(0, 0, 'unsupported', true)
+    }
+  }, [isAndroid, hidden, page, androidConn.state, engine])
 
   // Live 1 Hz loopback diagnostic poller (strictly token-protected, in-flight guarded)
   useEffect(() => {
@@ -462,8 +757,9 @@ export function App() {
     )
   }, [isLive, liveToken, hidden, page, conn.connected, engine])
 
-  // Playback command handler (live GSMTC or fixture mode)
+  // Playback command handler (live GSMTC, Android native hub, or fixture mode)
   const controlContextRef = useRef({
+    isAndroid,
     isLive,
     liveToken,
     epoch: conn.epoch,
@@ -472,6 +768,7 @@ export function App() {
     fixtureClock,
   })
   controlContextRef.current = {
+    isAndroid,
     isLive,
     liveToken,
     epoch: conn.epoch,
@@ -482,6 +779,41 @@ export function App() {
 
   const handleMediaControl = useCallback((action: MediaControlAction) => {
     const ctx = controlContextRef.current
+    if (ctx.isAndroid) {
+      if (!ctx.epoch || !ctx.sessionId) {
+        setMediaState((prev) => ({
+          ...prev,
+          commandError: 'No active media session for playback control.',
+        }))
+        return
+      }
+      const requestId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(16).slice(2)}`
+      void PulsarBridge.controlMedia({
+        requestId,
+        epoch: ctx.epoch,
+        sessionId: ctx.sessionId,
+        action,
+      })
+        .then((res) => {
+          setMediaState((prev) => ({
+            ...prev,
+            commandError:
+              res.status === 'accepted'
+                ? null
+                : `Playback command ${res.status}.`,
+          }))
+        })
+        .catch(() => {
+          setMediaState((prev) => ({
+            ...prev,
+            commandError: 'Failed to send playback command to PC.',
+          }))
+        })
+      return
+    }
     if (ctx.isLive) {
       if (!ctx.liveToken || !ctx.epoch || !ctx.sessionId) {
         setMediaState((prev) => ({
@@ -564,13 +896,71 @@ export function App() {
     setConn((prev) => ({ ...prev, scenario }))
   }, [])
 
+  const handleAndroidScanQr = useCallback(() => {
+    setAndroidPairing(null)
+    void PulsarBridge.scanQr()
+      .then((res) => {
+        if (res.cancelled) return
+        if (!res.valid || !res.rawQr) {
+          setAndroidPairing({
+            state: 'error',
+            confirmationCode: null,
+            message: res.errorMessage ?? 'Invalid Pulsar pairing QR code.',
+          })
+          return
+        }
+        void PulsarBridge.startPairing({ rawQr: res.rawQr }).catch((err: unknown) => {
+          setAndroidPairing({
+            state: 'error',
+            confirmationCode: null,
+            message:
+              err instanceof Error ? err.message : 'Failed to start pairing.',
+          })
+        })
+      })
+      .catch((err: unknown) => {
+        setAndroidPairing({
+          state: 'error',
+          confirmationCode: null,
+          message:
+            err instanceof Error ? err.message : 'Unable to launch QR scanner.',
+        })
+      })
+  }, [])
+
+  const handleAndroidCancelPairing = useCallback(() => {
+    void PulsarBridge.cancelPairing().catch(() => {})
+  }, [])
+
+  const handleAndroidConnectHost = useCallback((hostId: string) => {
+    setAndroidPairing(null)
+    void PulsarBridge.connectHost({ hostId }).catch(() => {})
+  }, [])
+
+  const handleAndroidForgetHost = useCallback((hostId: string) => {
+    void PulsarBridge.forgetHost({ hostId })
+      .then((res) => {
+        setAndroidHosts(res.hosts)
+      })
+      .catch(() => {})
+  }, [])
+
+  const handleAndroidDisconnect = useCallback(() => {
+    void PulsarBridge.disconnect().catch(() => {})
+    setShowAndroidConnect(true)
+  }, [])
+
   const toggleFullscreen = useCallback(() => {
+    if (isAndroid) {
+      setMobilePrefs((prev) => ({ ...prev, fullscreen: !prev.fullscreen }))
+      return
+    }
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {})
     } else {
       void document.documentElement.requestFullscreen?.().catch(() => {})
     }
-  }, [])
+  }, [isAndroid])
 
   // Native lightweight horizontal swipe gesture
   const onPointerDown = (e: React.PointerEvent) => {
@@ -626,28 +1016,51 @@ export function App() {
         </nav>
 
         <div className="bar-right">
-          <div className="host-chip" role="status">
+          <div
+            className={isAndroid ? 'host-chip interactive' : 'host-chip'}
+            role={isAndroid ? 'button' : 'status'}
+            tabIndex={isAndroid ? 0 : undefined}
+            onClick={isAndroid ? () => setShowAndroidConnect(true) : undefined}
+            onKeyDown={
+              isAndroid
+                ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setShowAndroidConnect(true)
+                    }
+                  }
+                : undefined
+            }
+          >
             <Monitor />
             <span className="host-name">{conn.computerName}</span>
             <i className={conn.connected ? 'status-dot ok' : 'status-dot warn'} />
             <span className="host-state">
               {conn.connected
                 ? 'Connected'
-                : conn.staleAgeSec >= 3
-                  ? `Stale ${conn.staleAgeSec}s`
-                  : 'Reconnecting'}
+                : isAndroid
+                  ? androidConn.state === 'connecting'
+                    ? 'Connecting'
+                    : androidConn.state === 'reconnecting'
+                      ? 'Reconnecting'
+                      : androidConn.state === 'revoked'
+                        ? 'Revoked'
+                        : 'Disconnected'
+                  : conn.staleAgeSec >= 3
+                    ? `Stale ${conn.staleAgeSec}s`
+                    : 'Reconnecting'}
             </span>
           </div>
 
           <span className="mode-pill">
-            {isLive ? <Activity /> : <FlaskConical />}
-            <span>{isLive ? 'Live' : 'Fixture'}</span>
+            {isRemoteLive ? <Activity /> : <FlaskConical />}
+            <span>{isAndroid ? 'Android' : isLive ? 'Live' : 'Fixture'}</span>
           </span>
 
           <button
             type="button"
             className="icon-btn"
-            aria-label={isLive ? 'Telemetry settings' : 'Fixture settings'}
+            aria-label={isRemoteLive ? 'Telemetry settings' : 'Fixture settings'}
             onClick={() => settingsDialogRef.current?.showModal()}
           >
             <Settings2 />
@@ -658,7 +1071,9 @@ export function App() {
             className="icon-btn"
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             disabled={
-              typeof document !== 'undefined' && !document.fullscreenEnabled
+              !isAndroid &&
+              typeof document !== 'undefined' &&
+              !document.fullscreenEnabled
             }
             onClick={toggleFullscreen}
           >
@@ -674,9 +1089,9 @@ export function App() {
             appearance={appearance}
             latest={hardware.latest}
             history={hardware.history}
-            processorName={isLive ? processorName : 'Demo processor'}
+            processorName={isRemoteLive ? processorName : 'Demo processor'}
             gpuName={
-              isLive
+              isRemoteLive
                 ? (hardware.gpuName ?? 'GPU unavailable')
                 : 'GeForce RTX 4060'
             }
@@ -687,7 +1102,7 @@ export function App() {
             engine={engine}
             appearance={appearance}
             active={!hidden && page === 1}
-            isLive={isLive}
+            isLive={isRemoteLive}
             connected={conn.connected}
             media={mediaState.media}
             anchoredAt={mediaState.anchoredAt}
@@ -723,7 +1138,8 @@ export function App() {
 
       <SettingsModal
         dialogRef={settingsDialogRef}
-        isLive={isLive}
+        isLive={isRemoteLive}
+        isAndroid={isAndroid}
         appearance={appearance}
         onAppearanceChange={setAppearance}
         scenario={conn.scenario}
@@ -737,7 +1153,30 @@ export function App() {
         availableMediaSessions={mediaState.availableSessions}
         selectedMediaSessionId={mediaState.selectedSessionId}
         onSelectMediaSession={handleSelectMediaSession}
+        mobilePrefs={mobilePrefs}
+        onMobilePrefsChange={setMobilePrefs}
+        onOpenAndroidConnect={() => {
+          settingsDialogRef.current?.close()
+          setShowAndroidConnect(true)
+        }}
+        onDisconnectAndroid={handleAndroidDisconnect}
+        androidConnected={androidConn.state === 'connected'}
+        androidAppInfo={androidAppInfo}
       />
+
+      {isAndroid && showAndroidConnect && (
+        <AndroidConnectOverlay
+          hosts={androidHosts}
+          connState={androidConn}
+          pairing={androidPairing}
+          onScanQr={handleAndroidScanQr}
+          onCancelPairing={handleAndroidCancelPairing}
+          onConnectHost={handleAndroidConnectHost}
+          onForgetHost={handleAndroidForgetHost}
+          onClose={() => setShowAndroidConnect(false)}
+          canDismiss={androidConn.state === 'connected'}
+        />
+      )}
     </div>
   )
 }
