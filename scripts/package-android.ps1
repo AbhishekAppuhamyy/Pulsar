@@ -68,6 +68,15 @@ if (-not (Test-Path $debugApk)) {
 New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
 Copy-Item -Path $debugApk -Destination $outputApk -Force
 
+# Re-sign with both APK Signature Scheme v1 (JAR) and v2 for maximum compatibility on older
+# Samsung Package Installers (e.g. Galaxy S8 on Android 7/8/9) using the standard debug keystore.
+$debugKeystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
+$apksigner = Join-Path $env:ANDROID_HOME 'build-tools\35.0.0\apksigner.bat'
+if ((Test-Path $debugKeystore) -and (Test-Path $apksigner)) {
+    & $apksigner sign --ks $debugKeystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --v1-signing-enabled true --v2-signing-enabled true $outputApk
+    if ($LASTEXITCODE -ne 0) { throw "apksigner v1+v2 signing failed with exit code $LASTEXITCODE." }
+}
+
 $sizeMb = [Math]::Round((Get-Item $outputApk).Length / 1MB, 2)
 Write-Host "`n[4/4] Packaged debug-signed testing APK:" -ForegroundColor Green
 Write-Host "  Path : $outputApk" -ForegroundColor Green

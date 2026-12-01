@@ -1,4 +1,5 @@
-import { Monitor, QrCode, RefreshCw, ShieldAlert, Trash2, Wifi } from 'lucide-react'
+import { useState } from 'react'
+import { ClipboardPaste, Monitor, QrCode, RefreshCw, ShieldAlert, Trash2, Wifi } from 'lucide-react'
 import type {
   ConnectionStateEvent,
   PairingProgressEvent,
@@ -10,6 +11,7 @@ export function AndroidConnectOverlay({
   connState,
   pairing,
   onScanQr,
+  onSubmitManualQr,
   onCancelPairing,
   onConnectHost,
   onForgetHost,
@@ -20,12 +22,15 @@ export function AndroidConnectOverlay({
   connState: ConnectionStateEvent
   pairing: PairingProgressEvent | null
   onScanQr: () => void
+  onSubmitManualQr: (rawQr: string) => void
   onCancelPairing: () => void
   onConnectHost: (hostId: string) => void
   onForgetHost: (hostId: string) => void
   onClose: () => void
   canDismiss: boolean
 }) {
+  const [showManual, setShowManual] = useState(false)
+  const [manualInput, setManualInput] = useState('')
   const isPairingBusy =
     pairing !== null &&
     (pairing.state === 'connecting' || pairing.state === 'pending')
@@ -99,6 +104,49 @@ export function AndroidConnectOverlay({
           <QrCode />
           <span>Scan Pulsar Desktop QR Code</span>
         </button>
+
+        <button
+          type="button"
+          className="android-btn secondary"
+          disabled={isPairingBusy}
+          onClick={() => setShowManual((v) => !v)}
+        >
+          <ClipboardPaste />
+          <span>{showManual ? 'Hide Manual Pairing' : 'Paste Pairing Code (No Camera)'}</span>
+        </button>
+
+        {showManual && (
+          <div className="android-manual-box">
+            <label htmlFor="pulsar-manual-qr">
+              Copy the single-use pairing code from Pulsar Desktop → Pair Device and paste it below:
+            </label>
+            <textarea
+              id="pulsar-manual-qr"
+              className="android-manual-input"
+              rows={3}
+              spellCheck={false}
+              autoCapitalize="none"
+              autoCorrect="off"
+              placeholder='{"v":1,"hostId":"...","address":"192.168.x.x","port":...}'
+              value={manualInput}
+              disabled={isPairingBusy}
+              onChange={(e) => setManualInput(e.target.value)}
+            />
+            <button
+              type="button"
+              className="android-btn primary compact"
+              disabled={isPairingBusy || manualInput.trim().length === 0}
+              onClick={() => {
+                const trimmed = manualInput.trim()
+                if (!trimmed) return
+                onSubmitManualQr(trimmed)
+                setManualInput('')
+              }}
+            >
+              Pair Using Pasted Code
+            </button>
+          </div>
+        )}
 
         <div className="android-hosts-section">
           <h3>Saved PCs</h3>

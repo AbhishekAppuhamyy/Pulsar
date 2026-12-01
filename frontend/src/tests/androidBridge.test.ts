@@ -72,6 +72,7 @@ describe('AndroidConnectOverlay rendering', () => {
         },
         pairing: null,
         onScanQr: () => {},
+        onSubmitManualQr: () => {},
         onCancelPairing: () => {},
         onConnectHost: () => {},
         onForgetHost: () => {},
@@ -80,6 +81,7 @@ describe('AndroidConnectOverlay rendering', () => {
       }),
     )
     expect(emptyHtml).toContain('Scan Pulsar Desktop QR Code')
+    expect(emptyHtml).toContain('Paste Pairing Code (No Camera)')
     expect(emptyHtml).toContain('No paired PCs yet')
 
     const activeHtml = renderToStaticMarkup(
@@ -106,6 +108,7 @@ describe('AndroidConnectOverlay rendering', () => {
           message: 'Confirm code BA78-16BF on Pulsar Desktop.',
         },
         onScanQr: () => {},
+        onSubmitManualQr: () => {},
         onCancelPairing: () => {},
         onConnectHost: () => {},
         onForgetHost: () => {},

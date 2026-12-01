@@ -928,6 +928,18 @@ export function App() {
       })
   }, [])
 
+  const handleAndroidSubmitManualQr = useCallback((rawQr: string) => {
+    setAndroidPairing(null)
+    void PulsarBridge.startPairing({ rawQr }).catch((err: unknown) => {
+      setAndroidPairing({
+        state: 'error',
+        confirmationCode: null,
+        message:
+          err instanceof Error ? err.message : 'Invalid Pulsar pairing code.',
+      })
+    })
+  }, [])
+
   const handleAndroidCancelPairing = useCallback(() => {
     void PulsarBridge.cancelPairing().catch(() => {})
   }, [])
@@ -1170,6 +1182,7 @@ export function App() {
           connState={androidConn}
           pairing={androidPairing}
           onScanQr={handleAndroidScanQr}
+          onSubmitManualQr={handleAndroidSubmitManualQr}
           onCancelPairing={handleAndroidCancelPairing}
           onConnectHost={handleAndroidConnectHost}
           onForgetHost={handleAndroidForgetHost}

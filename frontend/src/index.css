@@ -1042,3 +1042,30 @@ svg {
   color: #7d90a8;
   padding-top: 4px;
 }
+
+.android-manual-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #090d14;
+  border: 1px solid #243043;
+}
+
+.android-manual-box label {
+  font: 11px/1.4 var(--mono);
+  color: #9eb0c8;
+}
+
+.android-manual-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #05080d;
+  border: 1px solid #2c3a4f;
+  color: #eef4ff;
+  font: 11px/1.35 var(--mono);
+  resize: vertical;
+}

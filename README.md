@@ -5,7 +5,13 @@
 
 ## V1 status
 
-Phase 2.2 provides the loopback fixture dashboard and multi-style theme engine. Phase 3 implements the desktop-side secure connection infrastructure (embedded ASP.NET Core / SignalR host inside WPF, per-user non-exportable TLS leaf certificates, single-use QR pairing, desktop confirmation, DPAPI-protected grants, access tickets, rate limiting and live revocation). Phase 4 connects real 1 Hz Windows hardware telemetry (CPU, multi-GPU with NVML fallback, `GlobalMemoryStatusEx` RAM and physical LAN throughput) to the SignalR hub and WPF Live Telemetry tab. Production LAN listening starts only after explicit user action in the WPF Connection Manager.
+Phases 1–8 are implemented:
+
+- **Windows Desktop (`backend/Pulsar.Desktop`)**: Branded dark WPF Control Center with embedded ASP.NET Core / SignalR server, real 1 Hz Windows hardware telemetry (CPU, multi-GPU, RAM, LAN, read-only ASUS ATKACPI CPU temp fallback), Windows GSMTC media control, real 25 Hz WASAPI loopback 24-band FFT + independent stereo dBFS meters, QR pairing, device management/revocation, native system tray, single-instance, per-user startup toggle, and Inno Setup installer (`artifacts/installer/Pulsar-Setup.exe`).
+- **Frontend (`frontend/`)**: Approved Canvas automotive dashboard with 7 Performance themes (`Defi Blue & White` + 6 others), 5 Music themes (`Winamp Classic` + 4 others), and dedicated `AnimationEngine`.
+- **Android Mobile App (`frontend/android/`)**: Capacitor 7.6.11 Android app (`io.pulsar.dashboard`) bundling the exact approved Canvas frontend with a native Kotlin bridge (`PulsarBridgePlugin`) for pinned TLS 1.2/1.3 HTTPS/WSS SignalR, Android Keystore AES-256-GCM encrypted credentials, offline CameraX + ZXing QR scanning, and mobile display controls. Packaged via `.\scripts\package-android.ps1` to `artifacts/android/Pulsar.apk` (debug-signed for local device testing; physical handset verification pending).
+
+See [Phase 7 Windows Desktop](docs/PHASE7.md) and [Phase 8 Android Mobile App](docs/PHASE8.md) for packaging, installation, and verification details.
 
 From the repository root in PowerShell:
 

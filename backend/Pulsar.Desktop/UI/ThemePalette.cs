@@ -226,41 +226,18 @@ internal static class ThemePalette
         }
     }
 
-    public static BitmapSource RenderQrBitmap(string payload, int pixelsPerModule = 6, int quietZone = 3)
+    public static BitmapSource RenderQrBitmap(string payload, int minPixelDimension = QrCodeEncoder.DefaultMinPixelDimension)
     {
-        bool[,] matrix = QrCodeEncoder.Encode(payload);
-        int modules = matrix.GetLength(0);
-        int totalModules = modules + quietZone * 2;
-        int dim = totalModules * pixelsPerModule;
-        int stride = dim * 4;
-        byte[] pixels = new byte[stride * dim];
-
-        // Fill white background (BGRA)
-        Array.Fill(pixels, (byte)255);
-
-        for (int r = 0; r < modules; r++)
-        {
-            for (int c = 0; c < modules; c++)
-            {
-                if (!matrix[r, c]) continue;
-                int py0 = (r + quietZone) * pixelsPerModule;
-                int px0 = (c + quietZone) * pixelsPerModule;
-                for (int dy = 0; dy < pixelsPerModule; dy++)
-                {
-                    int rowOff = (py0 + dy) * stride;
-                    for (int dx = 0; dx < pixelsPerModule; dx++)
-                    {
-                        int off = rowOff + (px0 + dx) * 4;
-                        pixels[off] = 0x17;     // B
-                        pixels[off + 1] = 0x10; // G
-                        pixels[off + 2] = 0x0B; // R
-                        pixels[off + 3] = 0xFF; // A
-                    }
-                }
-            }
-        }
-
-        var bmp = BitmapSource.Create(dim, dim, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        QrPixelBuffer buffer = QrCodeEncoder.RenderBgra32(payload, minPixelDimension);
+        var bmp = BitmapSource.Create(
+            buffer.Width,
+            buffer.Height,
+            96,
+            96,
+            PixelFormats.Bgra32,
+            null,
+            buffer.BgraPixels,
+            buffer.Width * 4);
         bmp.Freeze();
         return bmp;
     }

@@ -193,13 +193,22 @@
         "contentHash": "hyJB4UlpAi19Xr9AXzu2NuagKC4lPfHObNMEAA0HmqFz2rX7wKgzeYzO/jM/eBHDhnUGFFEjk5cOoJaxqg5J4A=="
       },
       "pulsar.core": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "QRCoder": "[1.9.0, )"
+        }
       },
       "pulsar.server": {
         "type": "Project",
         "dependencies": {
           "Pulsar.Core": "[1.0.0, )"
         }
+      },
+      "QRCoder": {
+        "type": "CentralTransitive",
+        "requested": "[1.9.0, )",
+        "resolved": "1.9.0",
+        "contentHash": "5hLj/PNkFnIcSk9VOJzhBgspByhSkBtF0tAJpWyLOXqZ0c2WE2H8YTWEEOArLkjwXZh5LHfpoqjDwomrJq0mGA=="
       }
     }
   }

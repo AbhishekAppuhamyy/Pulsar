@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Pulsar.Core;
 using Pulsar.Desktop.Services;
 
@@ -19,6 +21,7 @@ internal sealed class PairDeviceView : IDesktopView
 
     private readonly Button _generateBtn;
     private readonly Button _regenerateBtn;
+    private readonly Button _copyCodeBtn;
     private readonly Button _cancelBtn;
 
     private readonly Border _pendingCard;
@@ -34,32 +37,45 @@ internal sealed class PairDeviceView : IDesktopView
         stack.Children.Add(ThemePalette.CreatePageTitle("Pair Device"));
         stack.Children.Add(ThemePalette.CreatePageSubtitle("Generate a single-use, 120-second QR invitation to pair an Android Pulsar dashboard over your private LAN."));
 
-        // Main two-column layout: QR code on left, controls & instructions on right
+        // Main two-column layout: crisp >= 400x400 QR code on left, controls & instructions on right
         var bodyGrid = new Grid();
-        bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
+        bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         // Left: QR Card
         var qrStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         _qrImage = new Image
         {
-            Width = 228,
-            Height = 228,
-            Stretch = System.Windows.Media.Stretch.Uniform,
+            Stretch = Stretch.None,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            SnapsToDevicePixels = true,
+            UseLayoutRounding = true,
             Visibility = Visibility.Collapsed
         };
+        RenderOptions.SetBitmapScalingMode(_qrImage, BitmapScalingMode.NearestNeighbor);
+        RenderOptions.SetEdgeMode(_qrImage, EdgeMode.Aliased);
+
         _qrPlaceholder = new TextBlock
         {
             Text = "No active invitation.\nStart the server and click\nGenerate Invitation.",
             FontFamily = ThemePalette.SansFont,
-            FontSize = 12.5,
+            FontSize = 13,
             Foreground = ThemePalette.SecondaryText,
             TextAlignment = TextAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center
         };
 
-        var qrBoxGrid = new Grid { Width = 236, Height = 236 };
+        var qrBoxGrid = new Grid
+        {
+            MinWidth = 420,
+            MinHeight = 420,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            SnapsToDevicePixels = true,
+            UseLayoutRounding = true
+        };
         qrBoxGrid.Children.Add(_qrPlaceholder);
         qrBoxGrid.Children.Add(_qrImage);
 
@@ -69,7 +85,9 @@ internal sealed class PairDeviceView : IDesktopView
             BorderBrush = ThemePalette.BorderBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(6),
+            Padding = new Thickness(8),
+            SnapsToDevicePixels = true,
+            UseLayoutRounding = true,
             Child = qrBoxGrid
         };
         qrStack.Children.Add(_qrFrame);
@@ -97,13 +115,16 @@ internal sealed class PairDeviceView : IDesktopView
 
         _generateBtn = ThemePalette.CreateButton("Generate Invitation", primary: true);
         _regenerateBtn = ThemePalette.CreateButton("Regenerate");
+        _copyCodeBtn = ThemePalette.CreateButton("Copy Pairing Code");
         _cancelBtn = ThemePalette.CreateButton("Cancel Invitation", danger: true);
         _generateBtn.Margin = new Thickness(0, 12, 8, 0);
         _regenerateBtn.Margin = new Thickness(0, 12, 8, 0);
+        _copyCodeBtn.Margin = new Thickness(0, 12, 8, 0);
         _cancelBtn.Margin = new Thickness(0, 12, 0, 0);
 
         _generateBtn.Click += (_, _) => GenerateInvitation();
         _regenerateBtn.Click += (_, _) => GenerateInvitation();
+        _copyCodeBtn.Click += (_, _) => CopyPairingCode();
         _cancelBtn.Click += (_, _) =>
         {
             _controller.Host.Security.CancelInvitation();
@@ -115,6 +136,7 @@ internal sealed class PairDeviceView : IDesktopView
         var btnRow = new WrapPanel { Orientation = Orientation.Horizontal };
         btnRow.Children.Add(_generateBtn);
         btnRow.Children.Add(_regenerateBtn);
+        btnRow.Children.Add(_copyCodeBtn);
         btnRow.Children.Add(_cancelBtn);
         rightStack.Children.Add(btnRow);
 
@@ -134,8 +156,8 @@ internal sealed class PairDeviceView : IDesktopView
         {
             Text = "1. Confirm your PC and Android phone are on the same Private Wi-Fi network.\n"
                  + "2. Start the local LAN server from Overview (if not already running).\n"
-                 + "3. Click Generate Invitation and scan the QR code in the Pulsar Android app.\n"
-                 + "4. Verify the 6-digit confirmation code below and click Approve Device.",
+                 + "3. Click Generate Invitation and scan the QR code in the Pulsar Android app (or use Copy Pairing Code to paste it manually).\n"
+                 + "4. Verify the 8-character confirmation code (XXXX-XXXX) below and click Approve Device.",
             FontFamily = ThemePalette.SansFont,
             FontSize = 12.5,
             Foreground = ThemePalette.SecondaryText,
@@ -212,6 +234,7 @@ internal sealed class PairDeviceView : IDesktopView
         ActiveInviteView? invite = _controller.Host.Security.GetActiveInvite();
         _generateBtn.IsEnabled = running && invite is null;
         _regenerateBtn.IsEnabled = running && invite is not null;
+        _copyCodeBtn.IsEnabled = running && invite is not null;
         _cancelBtn.IsEnabled = invite is not null;
 
         if (invite is not null && running)
@@ -225,8 +248,12 @@ internal sealed class PairDeviceView : IDesktopView
             if (!string.Equals(_renderedQrPayload, invite.QrPayloadJson, StringComparison.Ordinal))
             {
                 _renderedQrPayload = invite.QrPayloadJson;
-                _qrImage.Source = ThemePalette.RenderQrBitmap(invite.QrPayloadJson);
+                BitmapSource bmp = ThemePalette.RenderQrBitmap(invite.QrPayloadJson, QrCodeEncoder.DefaultMinPixelDimension);
+                _qrImage.Width = bmp.PixelWidth;
+                _qrImage.Height = bmp.PixelHeight;
+                _qrImage.Source = bmp;
             }
+            _qrFrame.Background = Brushes.White;
             _qrImage.Visibility = Visibility.Visible;
             _qrPlaceholder.Visibility = Visibility.Collapsed;
         }
@@ -234,6 +261,7 @@ internal sealed class PairDeviceView : IDesktopView
         {
             _renderedQrPayload = null;
             _qrImage.Source = null;
+            _qrFrame.Background = ThemePalette.MainBg;
             _qrImage.Visibility = Visibility.Collapsed;
             _qrPlaceholder.Visibility = Visibility.Visible;
             _countdownText.Text = running ? "Ready to generate invitation" : "Start server to pair a device";
@@ -276,6 +304,26 @@ internal sealed class PairDeviceView : IDesktopView
         {
             _controller.RecordError($"Pairing invitation error: {ex.Message}");
             _statusNote.Text = ex.Message;
+        }
+    }
+
+    private void CopyPairingCode()
+    {
+        ActiveInviteView? invite = _controller.Host.Security.GetActiveInvite();
+        if (invite is null || !_controller.Host.IsRunning)
+        {
+            _statusNote.Text = "No active pairing invitation to copy.";
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(invite.QrPayloadJson);
+            _statusNote.Text = "Single-use pairing code copied to clipboard. Paste it into Pulsar Android (Paste Pairing Code) within 120 seconds.";
+        }
+        catch (Exception ex)
+        {
+            _statusNote.Text = $"Failed to copy pairing code: {ex.Message}";
         }
     }
 }

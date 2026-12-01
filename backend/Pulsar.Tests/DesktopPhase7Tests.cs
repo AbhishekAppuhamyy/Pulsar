@@ -157,17 +157,19 @@ public sealed class DesktopPhase7Tests
         bool[,] m2 = QrCodeEncoder.Encode(payload);
 
         int size = m1.GetLength(0);
+        int q = QrCodeEncoder.QuietZoneModules;
         Assert.Equal(size, m1.GetLength(1));
-        Assert.True(size >= 57);
-        Assert.True(m1[0, 0]); // Top-left finder corner
-        Assert.True(m1[0, size - 1]); // Top-right finder corner
-        Assert.True(m1[size - 1, 0]); // Bottom-left finder corner
+        Assert.True(size >= 57 + q * 2);
+        Assert.False(m1[0, 0]); // Outer 4-module white quiet zone
+        Assert.True(m1[q, q]); // Top-left finder corner
+        Assert.True(m1[q, size - 1 - q]); // Top-right finder corner
+        Assert.True(m1[size - 1 - q, q]); // Bottom-left finder corner
 
         for (int r = 0; r < size; r++)
             for (int c = 0; c < size; c++)
                 Assert.Equal(m1[r, c], m2[r, c]);
 
-        Assert.Throws<ArgumentException>(() => QrCodeEncoder.Encode(new string('A', 2000)));
+        Assert.Throws<ArgumentException>(() => QrCodeEncoder.Encode(string.Empty));
     }
 
     [Fact]

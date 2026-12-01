@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Size
 import android.view.Gravity
 import android.widget.Button
 import android.widget.FrameLayout
@@ -16,6 +17,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -24,6 +27,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -47,7 +51,13 @@ class QrScannerActivity : AppCompatActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
 
     private val reader = MultiFormatReader().apply {
-        setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)))
+        setHints(
+            mapOf(
+                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                DecodeHintType.TRY_HARDER to true,
+                DecodeHintType.CHARACTER_SET to "UTF-8"
+            )
+        )
     }
 
     private val permissionLauncher =
@@ -130,7 +140,16 @@ class QrScannerActivity : AppCompatActivity() {
                 val preview = Preview.Builder().build().also {
                     it.surfaceProvider = previewView.surfaceProvider
                 }
+                val resolutionSelector = ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(1280, 720),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                        )
+                    )
+                    .build()
                 val analysis = ImageAnalysis.Builder()
+                    .setResolutionSelector(resolutionSelector)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .also { it.setAnalyzer(cameraExecutor, ::analyzeImage) }
@@ -148,24 +167,48 @@ class QrScannerActivity : AppCompatActivity() {
             if (handled.get()) return
             val plane = image.planes[0]
             val buffer = plane.buffer
-            val bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
+            val width = image.width
+            val height = image.height
+            val rowStride = plane.rowStride
+
+            // Safely pack Y luminance plane row-by-row so padded/short last rows on
+            // MediaTek / Samsung Android Go cameras never overflow PlanarYUVLuminanceSource.
+            val yBytes = ByteArray(width * height)
+            val remaining = buffer.remaining()
+            if (rowStride == width && remaining >= width * height) {
+                buffer.get(yBytes, 0, width * height)
+            } else {
+                val raw = ByteArray(remaining)
+                buffer.get(raw)
+                for (row in 0 until height) {
+                    val srcOffset = row * rowStride
+                    val dstOffset = row * width
+                    val copyLen = minOf(width, raw.size - srcOffset)
+                    if (copyLen > 0) {
+                        System.arraycopy(raw, srcOffset, yBytes, dstOffset, copyLen)
+                    }
+                }
+            }
 
             val source = PlanarYUVLuminanceSource(
-                bytes,
-                plane.rowStride,
-                image.height,
+                yBytes,
+                width,
+                height,
                 0,
                 0,
-                image.width,
-                image.height,
+                width,
+                height,
                 false
             )
-            val bitmap = BinaryBitmap(HybridBinarizer(source))
             val result = try {
-                reader.decodeWithState(bitmap)
+                reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))
             } catch (_: Exception) {
-                null
+                try {
+                    reader.reset()
+                    reader.decodeWithState(BinaryBitmap(GlobalHistogramBinarizer(source)))
+                } catch (_: Exception) {
+                    null
+                }
             } finally {
                 reader.reset()
             }
